@@ -16,7 +16,7 @@ from ratakit.errors import (
 )
 from ratakit.time import Duration, Epoch, EpochArray, TimeScale
 
-__version__ = "0.0.2.dev0"
+__version__ = "0.0.2"
 
 __all__ = [
     "CcsdsError",
