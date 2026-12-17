@@ -18,7 +18,7 @@ from ratakit.frames import Frame, LocalFrame, transform_states
 from ratakit.geodesy import Geodetic
 from ratakit.time import Duration, Epoch, EpochArray, TimeScale
 
-__version__ = "0.0.2"
+__version__ = "0.0.3"
 
 __all__ = [
     "CcsdsError",
