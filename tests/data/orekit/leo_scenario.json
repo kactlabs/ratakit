@@ -1,0 +1,34 @@
+{
+  "description": "7-day LEO scenario used to compare Ratakit with Orekit 13.x",
+  "epoch_utc": "2024-03-01T12:00:00.000",
+  "frame": "GCRF",
+  "elements": "a=6900 km, e=0.001, i=97.5 deg, raan=40 deg, argp=90 deg, M=0 (two-body, EGM96 GM)",
+  "pv_m_mps": [
+    578335.3575,
+    -689233.24,
+    6834128.574,
+    -5828.175266,
+    -4890.419716,
+    4.618788323e-13
+  ],
+  "spacecraft": {
+    "mass_kg": 100.0,
+    "area_m2": 2.0,
+    "cd": 2.2,
+    "cr": 1.5
+  },
+  "gravity": {
+    "degree": 20,
+    "order": 20,
+    "model": "EGM96"
+  },
+  "duration_s": 604800.0,
+  "output_step_s": 1800.0,
+  "cases": [
+    "gravity",
+    "gravity_third_body",
+    "gravity_drag",
+    "gravity_srp",
+    "full"
+  ]
+}
