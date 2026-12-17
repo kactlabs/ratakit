@@ -1,0 +1,14 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ratakit"
+version = "0.0.1"
+description = "Placeholder release for ratakit. Real code coming soon."
+readme = "README.md"
+requires-python = ">=3.8"
+authors = [{ name = "Kact Labs" }]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ratakit"]
