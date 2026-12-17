@@ -4,11 +4,66 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ratakit"
-version = "0.0.1"
-description = "Placeholder release for ratakit. Real code coming soon."
+dynamic = ["version"]
+description = "Orekit-grade flight dynamics, native to Python. No JVM."
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.10"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
 authors = [{ name = "Kact Labs" }]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Astronomy",
+    "Typing :: Typed",
+]
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "sgp4>=2.22",
+    "platformdirs",
+]
+
+[project.optional-dependencies]
+plot = ["matplotlib"]
+dev = [
+    "pytest",
+    "pytest-cov",
+    "pytest-benchmark",
+    "hypothesis",
+    "ruff",
+    "mypy",
+    "build",
+]
+
+[tool.hatch.version]
+path = "src/ratakit/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ratakit"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "N", "D"]
+ignore = ["D203", "D213"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+[tool.mypy]
+strict = true
+files = ["src/ratakit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.report]
+fail_under = 90
