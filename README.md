@@ -2,6 +2,8 @@
 
 Orekit-grade flight dynamics, native to Python. No JVM.
 
+*Rata* means "orbit" in Finnish.
+
 **Status:** pre-alpha. v0.1 is under development.
 
 ## Time (available now)
