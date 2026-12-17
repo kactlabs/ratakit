@@ -1,0 +1,5 @@
+# Tools needed only to regenerate Orekit reference fixtures (not part of the test dependencies).
+# Create a separate virtual environment for them:
+#   python -m venv /tmp/orekit_venv && /tmp/orekit_venv/bin/pip install -r tests/data/generators/requirements.txt
+# A JDK (11 or newer) must be installed and on PATH.
+orekit-jpype==13.1.9.1

@@ -157,7 +157,7 @@ def _cip_hermite(tt: FloatArray) -> FloatArray | None:
     """
     first = int(np.floor(tt.min() / _GRID_STEP))
     last = int(np.ceil(tt.max() / _GRID_STEP)) + 1
-    nodes = np.arange(first, last + 1) * _GRID_STEP
+    nodes = np.arange(first, last + 1, dtype=np.float64) * _GRID_STEP
     if tt.size < _GRID_MIN_EPOCHS or nodes.size * 4 > tt.size:
         return None
     grid = _cip_direct(nodes)

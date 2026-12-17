@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import enum
 from collections.abc import Callable
+from typing import NamedTuple
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -100,30 +101,57 @@ def _classical(
     return fn(t), (plus - minus) / (2.0 * _RATE_STEP_S)
 
 
-def _itrf_matrices(
-    days: ts.IntArray, secs: ts.FloatArray, ctx: DataContext, allow_extrapolation: bool
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """GCRF-to-ITRF matrix and rate: IAU 2006/2000A, CIO based, with EOP."""
+class EarthOrientation(NamedTuple):
+    """Components of the GCRF-to-ITRF transformation ``M = W R3(ERA) C`` at a set of epochs.
+
+    Attributes:
+        c2i: GCRS-to-CIRS matrices ``C`` ``(N, 3, 3)`` (slowly varying).
+        c2i_rate: Their derivatives [1/s].
+        era: Earth rotation angle [rad].
+        era_rate: dERA/dt [rad/s] including the length-of-day correction.
+        pom: Polar-motion matrices ``W`` ``(N, 3, 3)`` (slowly varying).
+        ut1_minus_tai_s: UT1-TAI [s].
+    """
+
+    c2i: NDArray[np.float64]
+    c2i_rate: NDArray[np.float64]
+    era: FloatArray
+    era_rate: FloatArray
+    pom: NDArray[np.float64]
+    ut1_minus_tai_s: FloatArray
+
+
+def earth_orientation(
+    days: ts.IntArray, secs: ts.FloatArray, ctx: DataContext, allow_extrapolation: bool = False
+) -> EarthOrientation:
+    """Return the IAU 2006/2000A CIO-based Earth-orientation components with EOP applied."""
     utc_day, utc_sod = ts.tai_to_utc(days, secs, ctx.leap_seconds, allow_extrapolation)
     # Inside a leap second (sod >= 86400) keep the query on the leap day so TAI-UTC and the
     # interpolated UT1-TAI stay continuous; UT1-TAI changes by ~1e-8 s over that second.
     mjd = _MJD_AT_CIVIL_J2000 + utc_day + np.minimum(utc_sod, 86400.0 - 1e-3) / 86400.0
     eop = ctx.eop_at(mjd)
     dtai = tai_minus_utc(mjd, ctx.leap_seconds)
-    ut1_days, ut1_secs = ts.normalize(days, secs + eop.ut1_minus_utc_s - dtai)
+    ut1_minus_tai = eop.ut1_minus_utc_s - dtai
+    ut1_days, ut1_secs = ts.normalize(days, secs + ut1_minus_tai)
     t = _tt_centuries(days, secs)
-
     x, y, s, dx, dy, ds = iau2006.cip_xys(t)
     x = x + eop.dx_mas * _MAS_TO_RAD
     y = y + eop.dy_mas * _MAS_TO_RAD
     c2i, c2i_rate = iau2006.c2i_with_rate(x, y, s, dx, dy, ds)
-
     era = iau2006.earth_rotation_angle(ut1_days, ut1_secs)
     era_rate = iau2006.ERA_RATE_RAD_PER_UT1_S * (1.0 - eop.lod_ms * 1e-3 / 86400.0)
     pom = iau2006.polar_motion_matrix(
         eop.xp_arcsec * ARCSEC_TO_RAD, eop.yp_arcsec * ARCSEC_TO_RAD, iau2006.tio_locator(t)
     )
-    return iau2006.gcrs_to_itrs(c2i, c2i_rate, era, era_rate, pom)
+    return EarthOrientation(c2i, c2i_rate, era, era_rate, pom, ut1_minus_tai)
+
+
+def _itrf_matrices(
+    days: ts.IntArray, secs: ts.FloatArray, ctx: DataContext, allow_extrapolation: bool
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """GCRF-to-ITRF matrix and rate: IAU 2006/2000A, CIO based, with EOP."""
+    eo = earth_orientation(days, secs, ctx, allow_extrapolation)
+    return iau2006.gcrs_to_itrs(eo.c2i, eo.c2i_rate, eo.era, eo.era_rate, eo.pom)
 
 
 def _from_gcrf(
