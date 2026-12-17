@@ -49,13 +49,14 @@ Ratakit is pre-alpha. The public API may still change before 0.1.0.
 | Orbit representations (Cartesian, Keplerian, equinoctial, circular)          | available       |
 | Central bodies and analytic Sun and Moon positions                           | available       |
 | TLE parsing and SGP4/SDP4                                                    | available       |
-| Keplerian and numerical propagation (gravity field, drag, SRP, Sun and Moon) | planned for 0.1 |
+| Keplerian (two-body) propagation, all conic sections                         | available       |
+| Numerical propagation (gravity field, drag, SRP, Sun and Moon)               | planned for 0.1 |
 | Event detection (passes, eclipses, nodes, apsides)                           | planned for 0.1 |
 | CCSDS OEM/OPM and CSV I/O                                                    | planned for 0.1 |
 
 The latest PyPI release (0.0.3) contains time scales, the data module, frames and geodesy.
-Orbit representations, the Sun and Moon positions, and TLE/SGP4 are in the repository and
-will ship with the next release.
+Orbit representations, the Sun and Moon positions, TLE/SGP4 and Keplerian propagation are in
+the repository and will ship with the next release.
 
 ## Who it is for
 
@@ -126,6 +127,23 @@ Element sets (`Keplerian`, `Equinoctial`, `Circular`) describe elliptic orbits i
 frame, carry their epoch, frame and GM, and support true, mean and eccentric anomaly.
 Circular and equatorial orbits give finite elements with documented conventions.
 
+## Keplerian propagation
+
+```python
+from ratakit import Epoch, KeplerPropagator, Keplerian
+
+epoch = Epoch.from_iso("2024-03-01T12:00:00")
+orbit = Keplerian.from_km_deg(7000.0, 0.01, 51.6, 40.0, 90.0, 0.0, epoch=epoch)
+prop = KeplerPropagator(orbit)                     # also accepts a State or other element sets
+prop.propagate(epoch + 3600.0)                     # State, same frame as the orbit
+prop.propagate(Epoch.range(epoch, duration_s=86400.0, step_s=60.0))   # StateArray
+prop.period_s                                      # inf for parabolic and hyperbolic orbits
+```
+
+The solver uses universal variables, so elliptic, parabolic and hyperbolic orbits (and straight
+radial motion) share one algorithm. Time is reduced modulo the period for ellipses, so a whole
+number of periods returns the initial state and accuracy does not degrade with revolutions.
+
 ## TLE and SGP4
 
 ```python
@@ -179,6 +197,7 @@ Validation tests run in CI and compare against independent references:
 | TOD, MOD, TEME      | ERFA IAU 1976/1980 matrices | machine precision           |
 | SGP4/SDP4           | Vallado SGP4-VER.TLE vectors | under 0.1 mm, 0.5 um/s     |
 | Kepler, elements    | Vallado examples 2-1, 2-5   | within the printed digits   |
+| Universal Kepler    | Kepler, Barker, hyperbolic eq. | 1e-12 relative; period closure < 1e-6 m |
 | Element round trips | property tests, e < 0.99    | below 1e-12 relative        |
 | Sun and Moon        | ERFA epv00 and moon98       | about 5 arcmin; Moon 500 km |
 | Geodetic round trip | closed-form Vermeille       | < 0.1 mm                    |

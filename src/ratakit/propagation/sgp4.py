@@ -87,23 +87,27 @@ class Sgp4Propagator:
 
     @overload
     def propagate(
-        self, epoch: Epoch, frame: Frame = ..., ctx: DataContext | None = ...
+        self, epoch: Epoch, frame: Frame | None = ..., ctx: DataContext | None = ...
     ) -> State: ...
     @overload
     def propagate(
-        self, epoch: EpochArray, frame: Frame = ..., ctx: DataContext | None = ...
+        self, epoch: EpochArray, frame: Frame | None = ..., ctx: DataContext | None = ...
     ) -> StateArray: ...
+    @overload
+    def propagate(
+        self, epoch: Epoch | EpochArray, frame: Frame | None = ..., ctx: DataContext | None = ...
+    ) -> State | StateArray: ...
     def propagate(
         self,
         epoch: Epoch | EpochArray,
-        frame: Frame = Frame.TEME,
+        frame: Frame | None = None,
         ctx: DataContext | None = None,
     ) -> State | StateArray:
         """Propagate to one epoch or an array of epochs.
 
         Args:
             epoch: Target epoch(s).
-            frame: Output frame (default TEME).
+            frame: Output frame (default: TEME, the frame SGP4 is defined in).
             ctx: Data context for frames that need EOP (default: the active context).
 
         Returns:
@@ -114,6 +118,7 @@ class Sgp4Propagator:
                 carries the SGP4 code. Use :func:`propagate_tles` to keep failed rows as NaN.
         """
         epochs = _as_epoch_array(epoch)
+        out_frame = frame if frame is not None else Frame.TEME
         pv, err = _propagate_one(self._sat, self._tle, epochs)
         if np.any(err != 0):
             first = int(np.argmax(err != 0))
@@ -124,10 +129,10 @@ class Sgp4Propagator:
                 f"{backend.error_message(code)}",
                 code=code,
             )
-        pv = _to_frame(pv, epochs, frame, ctx)
+        pv = _to_frame(pv, epochs, out_frame, ctx)
         if isinstance(epoch, Epoch):
-            return State(epoch, frame, pv[0], self._gm)
-        return StateArray(epoch, frame, pv, self._gm)
+            return State(epoch, out_frame, pv[0], self._gm)
+        return StateArray(epoch, out_frame, pv, self._gm)
 
 
 def propagate_tles(

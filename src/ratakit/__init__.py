@@ -20,7 +20,7 @@ from ratakit.frames import Frame, LocalFrame, transform_states
 from ratakit.geodesy import Geodetic
 from ratakit.io import Tle, parse_tle_file
 from ratakit.orbits import AnomalyType, Circular, Equinoctial, Keplerian, State, StateArray
-from ratakit.propagation import Sgp4Propagator, propagate_tles
+from ratakit.propagation import KeplerPropagator, Propagator, Sgp4Propagator, propagate_tles
 from ratakit.time import Duration, Epoch, EpochArray, TimeScale
 
 __version__ = "0.0.3"
@@ -43,10 +43,12 @@ __all__ = [
     "Frame",
     "FrameError",
     "Geodetic",
+    "KeplerPropagator",
     "Keplerian",
     "LocalFrame",
     "OrbitError",
     "PropagationError",
+    "Propagator",
     "RatakitError",
     "RatakitWarning",
     "Sgp4Error",
