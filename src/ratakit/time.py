@@ -19,6 +19,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ratakit._impl import timescales as ts
+from ratakit.data import get_data_context
 from ratakit.errors import TimeError
 
 __all__ = ["Duration", "Epoch", "EpochArray", "TimeScale"]
@@ -46,7 +47,9 @@ def _to_tai(
 ) -> tuple[ts.IntArray, ts.FloatArray]:
     """Convert a calendar label in ``scale`` to TAI (J2000 form)."""
     if scale is TimeScale.UTC:
-        return ts.utc_to_tai(label_day, label_sec, ts.builtin_leap_table(), allow_extrapolation)
+        return ts.utc_to_tai(
+            label_day, label_sec, get_data_context().leap_seconds, allow_extrapolation
+        )
     sec = np.asarray(label_sec, dtype=np.float64)
     if np.any(~np.isfinite(sec) | (sec < 0) | (sec >= _SECONDS_PER_DAY)):
         raise TimeError(f"seconds of day must be in [0, 86400) for scale {scale.value}")
@@ -69,7 +72,7 @@ def _from_tai(
 ) -> tuple[ts.IntArray, ts.FloatArray]:
     """Convert TAI (J2000 form) to the calendar label ``(civil_day, sec_of_day)`` in ``scale``."""
     if scale is TimeScale.UTC:
-        return ts.tai_to_utc(days, secs, ts.builtin_leap_table(), allow_extrapolation)
+        return ts.tai_to_utc(days, secs, get_data_context().leap_seconds, allow_extrapolation)
     if scale is TimeScale.TAI:
         d, s = ts.normalize(days, secs)
     elif scale is TimeScale.GPS:
@@ -328,7 +331,9 @@ class Epoch:
         if scale is TimeScale.UTC:
             # TAI-UTC is whole seconds, so rounding the TAI fraction rounds the UTC fraction.
             d, s = ts.normalize(self.days, round(self.seconds, digits))
-            utc_day, utc_sec = ts.tai_to_utc(d, s, ts.builtin_leap_table(), allow_extrapolation)
+            utc_day, utc_sec = ts.tai_to_utc(
+                d, s, get_data_context().leap_seconds, allow_extrapolation
+            )
             civil, sod = int(utc_day), float(utc_sec)
         else:
             civil, sod = self._label(scale, allow_extrapolation)

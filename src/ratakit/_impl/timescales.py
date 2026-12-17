@@ -12,7 +12,6 @@ carried as a split pair ``(days, seconds)`` to keep sub-nanosecond resolution:
 
 from __future__ import annotations
 
-import functools
 from dataclasses import dataclass
 
 import numpy as np
@@ -147,45 +146,6 @@ class LeapSecondTable:
         """Whole seconds since 2000-01-01T00:00:00 (TAI label) at which each offset starts."""
         starts: IntArray = self.start_days * SECONDS_PER_DAY + self.offsets_s
         return starts
-
-
-# IERS Bulletin C / IANA leap-seconds.list. List expires 2027-06-28.
-_BUILTIN_ENTRIES: list[tuple[int, int, int, int]] = [
-    (1972, 1, 1, 10),
-    (1972, 7, 1, 11),
-    (1973, 1, 1, 12),
-    (1974, 1, 1, 13),
-    (1975, 1, 1, 14),
-    (1976, 1, 1, 15),
-    (1977, 1, 1, 16),
-    (1978, 1, 1, 17),
-    (1979, 1, 1, 18),
-    (1980, 1, 1, 19),
-    (1981, 7, 1, 20),
-    (1982, 7, 1, 21),
-    (1983, 7, 1, 22),
-    (1985, 7, 1, 23),
-    (1988, 1, 1, 24),
-    (1990, 1, 1, 25),
-    (1991, 1, 1, 26),
-    (1992, 7, 1, 27),
-    (1993, 7, 1, 28),
-    (1994, 7, 1, 29),
-    (1996, 1, 1, 30),
-    (1997, 7, 1, 31),
-    (1999, 1, 1, 32),
-    (2006, 1, 1, 33),
-    (2009, 1, 1, 34),
-    (2012, 7, 1, 35),
-    (2015, 7, 1, 36),
-    (2017, 1, 1, 37),
-]
-
-
-@functools.cache
-def builtin_leap_table() -> LeapSecondTable:
-    """Return the leap-second table shipped with this release."""
-    return LeapSecondTable.from_entries(_BUILTIN_ENTRIES, expires=(2027, 6, 28))
 
 
 def utc_to_tai(
