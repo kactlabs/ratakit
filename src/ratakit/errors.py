@@ -30,6 +30,10 @@ class Sgp4Error(RatakitError):
         self.code = code
 
 
+class OrbitError(RatakitError):
+    """Invalid orbit elements, state or body definition."""
+
+
 class PropagationError(RatakitError):
     """Orbit propagation failure."""
 

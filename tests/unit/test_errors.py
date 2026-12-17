@@ -12,6 +12,7 @@ from ratakit import errors
         "FrameError",
         "TleError",
         "Sgp4Error",
+        "OrbitError",
         "PropagationError",
         "EventError",
         "CcsdsError",

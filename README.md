@@ -1,8 +1,8 @@
-# ratakit
+# Ratakit
 
 [![PyPI](https://img.shields.io/pypi/v/ratakit)](https://pypi.org/project/ratakit/)
 [![Python](https://img.shields.io/pypi/pyversions/ratakit)](https://pypi.org/project/ratakit/)
-[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#licence)
+[![License](<https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue>)](#licence)
 
 **Orekit-grade flight dynamics, native to Python. No JVM.**
 
@@ -40,20 +40,22 @@ Requires Python 3.10 or newer. The dependencies are NumPy, SciPy, `sgp4` and `pl
 
 Ratakit is pre-alpha. The public API may still change before 0.1.0.
 
-| Area | State |
-|---|---|
-| Time scales and epochs (UTC, TAI, TT, TDB, GPS, leap seconds) | available |
-| Earth orientation data (bundled IERS snapshot, updatable) | available |
-| Reference frames (GCRF, EME2000, ITRF, TEME, TOD, MOD, local orbital) | available |
-| WGS84 geodetic conversions | available |
-| Orbit representations (Cartesian, Keplerian, equinoctial, circular) | planned for 0.1 |
-| TLE parsing and SGP4/SDP4 | planned for 0.1 |
+| Area                                                                         | State           |
+| ---------------------------------------------------------------------------- | --------------- |
+| Time scales and epochs (UTC, TAI, TT, TDB, GPS, leap seconds)                | available       |
+| Earth orientation data (bundled IERS snapshot, updatable)                    | available       |
+| Reference frames (GCRF, EME2000, ITRF, TEME, TOD, MOD, local orbital)        | available       |
+| WGS84 geodetic conversions                                                   | available       |
+| Orbit representations (Cartesian, Keplerian, equinoctial, circular)          | available       |
+| Central bodies and analytic Sun and Moon positions                           | available       |
+| TLE parsing and SGP4/SDP4                                                    | planned for 0.1 |
 | Keplerian and numerical propagation (gravity field, drag, SRP, Sun and Moon) | planned for 0.1 |
-| Event detection (passes, eclipses, nodes, apsides) | planned for 0.1 |
-| CCSDS OEM/OPM and CSV I/O | planned for 0.1 |
+| Event detection (passes, eclipses, nodes, apsides)                           | planned for 0.1 |
+| CCSDS OEM/OPM and CSV I/O                                                    | planned for 0.1 |
 
-The latest PyPI release (0.0.2) contains time scales and the data module. Frames and
-geodesy are in the repository and will ship with the next release.
+The latest PyPI release (0.0.3) contains time scales, the data module, frames and geodesy.
+Orbit representations and the Sun and Moon positions are in the repository and will ship
+with the next release.
 
 ## Who it is for
 
@@ -107,6 +109,23 @@ classical IAU 1976/1980 theory, as SGP4 does. Pass an `EpochArray` to transform 
 in one vectorized call. Local frames use the two-body angular velocity, so velocities relative
 to a perturbed reference are approximate.
 
+## Orbits and bodies
+
+```python
+from ratakit import AnomalyType, Epoch, Frame, Keplerian, sun_position
+
+epoch = Epoch.from_iso("2024-03-01T12:00:00")
+iss = Keplerian.from_km_deg(6780.0, 0.0005, 51.6, 40.0, 90.0, 0.0, epoch=epoch)
+state = iss.to_state()                          # Cartesian state in GCRF
+state.to_keplerian(AnomalyType.TRUE).e          # back to elements
+state.to_equinoctial()                          # regular for circular and equatorial orbits
+sun_position(epoch, Frame.GCRF)                 # analytic Sun, about 0.1 percent
+```
+
+Element sets (`Keplerian`, `Equinoctial`, `Circular`) describe elliptic orbits in an inertial
+frame, carry their epoch, frame and GM, and support true, mean and eccentric anomaly.
+Circular and equatorial orbits give finite elements with documented conventions.
+
 ## Data (leap seconds and Earth orientation)
 
 Ratakit bundles IERS `finals2000A` (1973-01-02 to about one year ahead) and
@@ -128,14 +147,17 @@ EOP requested after the last tabulated day returns the last row and emits a
 
 Validation tests run in CI and compare against independent references:
 
-| Module | Reference | Result |
-|---|---|---|
-| UTC/TAI offsets | IERS Bulletin C | exact at every leap second |
-| TDB-TT | SOFA/ERFA `dtdb` | < 1 microsecond (1972-2050) |
-| GCRF to ITRF | ERFA `c2t06a`, same EOP | about 0.02 mm at LEO |
-| GCRF to ITRF | Vallado, Example 3-15 | about 6 mm, 1e-8 km/s |
-| TOD, MOD, TEME | ERFA IAU 1976/1980 matrices | machine precision |
-| Geodetic round trip | closed-form Vermeille | < 0.1 mm |
+| Module              | Reference                   | Result                      |
+| ------------------- | --------------------------- | --------------------------- |
+| UTC/TAI offsets     | IERS Bulletin C             | exact at every leap second  |
+| TDB-TT              | SOFA/ERFA `dtdb`          | < 1 microsecond (1972-2050) |
+| GCRF to ITRF        | ERFA `c2t06a`, same EOP   | about 0.02 mm at LEO        |
+| GCRF to ITRF        | Vallado, Example 3-15       | about 6 mm, 1e-8 km/s       |
+| TOD, MOD, TEME      | ERFA IAU 1976/1980 matrices | machine precision           |
+| Kepler, elements    | Vallado examples 2-1, 2-5   | within the printed digits   |
+| Element round trips | property tests, e < 0.99    | below 1e-12 relative        |
+| Sun and Moon        | ERFA epv00 and moon98       | about 5 arcmin; Moon 500 km |
+| Geodetic round trip | closed-form Vermeille       | < 0.1 mm                    |
 
 The remaining modules will get their own validation entries as they are added.
 
@@ -147,4 +169,3 @@ Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your 
 
     pip install -r requirements.txt
     ruff check . && ruff format --check . && mypy && pytest
-
