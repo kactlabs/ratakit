@@ -3,6 +3,8 @@
 [![PyPI](https://img.shields.io/pypi/v/ratakit)](https://pypi.org/project/ratakit/)
 [![Python](https://img.shields.io/pypi/pyversions/ratakit)](https://pypi.org/project/ratakit/)
 [![License](<https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue>)](#licence)
+[![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-blue)](https://deepwiki.com/kactlabs/ratakit)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/kactlabs/ratakit)
 
 **Orekit-grade flight dynamics, native to Python. No JVM.**
 
