@@ -4,7 +4,62 @@ Orekit-grade flight dynamics, native to Python. No JVM.
 
 *Rata* means "orbit" in Finnish.
 
-**Status:** pre-alpha. v0.1 is under development.
+Ratakit is an open-source flight-dynamics library written in pure Python. It aims to give
+Python teams the capabilities of [Orekit](https://www.orekit.org/) (Java) without running a
+JVM inside Python through `orekit_jpype`, and with a Python-style API instead of a Java one.
+
+## Why Ratakit
+
+- **Pure Python.** `pip install ratakit` installs a `py3-none-any` wheel on Linux, macOS and
+  Windows for Python 3.10 and newer. No compiler, no JVM, no conda.
+- **Pythonic.** snake_case names, NumPy arrays in and out, units in argument names
+  (`altitude_m`, `inc_deg`), full type hints and a `py.typed` marker.
+- **Batch first.** Vectorized calls instead of Python loops: for example 100,000 GCRF to ITRF
+  transforms take about 0.2 s.
+- **Checked against references.** Each physics module is validated against published
+  references (IERS Bulletin C, SOFA/ERFA, Vallado) with stated tolerances.
+- **Replaceable internals.** The public API wraps private NumPy kernels in `ratakit._impl`,
+  so a Rust core can replace them later without changing user code.
+
+## Status
+
+Ratakit is pre-alpha. The public API may still change before 0.1.0.
+
+| Area | State |
+|---|---|
+| Time scales and epochs (UTC, TAI, TT, TDB, GPS, leap seconds) | available |
+| Earth orientation data (bundled IERS snapshot, updatable) | available |
+| Reference frames (GCRF, EME2000, ITRF, TEME, TOD, MOD, local orbital) | available |
+| WGS84 geodetic conversions | available |
+| Orbit representations (Cartesian, Keplerian, equinoctial, circular) | planned for 0.1 |
+| TLE parsing and SGP4/SDP4 | planned for 0.1 |
+| Keplerian and numerical propagation (gravity field, drag, SRP, Sun and Moon) | planned for 0.1 |
+| Event detection (passes, eclipses, nodes, apsides) | planned for 0.1 |
+| CCSDS OEM/OPM and CSV I/O | planned for 0.1 |
+
+The latest PyPI release (0.0.2) contains time scales and the data module. Frames and
+geodesy are in the repository and will ship with the next release.
+
+## Who it is for
+
+- Flight-dynamics engineers at small-satellite and constellation companies who work in Python.
+- University CubeSat teams and students.
+- Space-situational-awareness and research teams that propagate many objects.
+- Data and ML engineers who need orbit tools in notebooks and pipelines.
+
+## Roadmap
+
+- **0.1:** the planned items above.
+- **0.2:** orbit determination (batch least squares, EKF), measurement models, NRLMSISE-00, JPL DE440.
+- **0.3:** manoeuvres, covariance propagation, CDM parsing, collision probability.
+- **0.4:** optional Rust acceleration of the private kernels, same public API.
+- **1.0:** DSST, attitude, differentiable propagation, stable API guarantee.
+
+## Install
+
+```
+pip install ratakit
+```
 
 ## Time (available now)
 
