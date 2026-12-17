@@ -48,14 +48,14 @@ Ratakit is pre-alpha. The public API may still change before 0.1.0.
 | WGS84 geodetic conversions                                                   | available       |
 | Orbit representations (Cartesian, Keplerian, equinoctial, circular)          | available       |
 | Central bodies and analytic Sun and Moon positions                           | available       |
-| TLE parsing and SGP4/SDP4                                                    | planned for 0.1 |
+| TLE parsing and SGP4/SDP4                                                    | available       |
 | Keplerian and numerical propagation (gravity field, drag, SRP, Sun and Moon) | planned for 0.1 |
 | Event detection (passes, eclipses, nodes, apsides)                           | planned for 0.1 |
 | CCSDS OEM/OPM and CSV I/O                                                    | planned for 0.1 |
 
 The latest PyPI release (0.0.3) contains time scales, the data module, frames and geodesy.
-Orbit representations and the Sun and Moon positions are in the repository and will ship
-with the next release.
+Orbit representations, the Sun and Moon positions, and TLE/SGP4 are in the repository and
+will ship with the next release.
 
 ## Who it is for
 
@@ -126,6 +126,29 @@ Element sets (`Keplerian`, `Equinoctial`, `Circular`) describe elliptic orbits i
 frame, carry their epoch, frame and GM, and support true, mean and eccentric anomaly.
 Circular and equatorial orbits give finite elements with documented conventions.
 
+## TLE and SGP4
+
+```python
+from ratakit import Epoch, Frame, Sgp4Propagator, Tle, parse_tle_file, propagate_tles
+
+iss = Tle.from_lines(
+    "1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927",
+    "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537",
+)
+sat = Sgp4Propagator(iss)
+sat.propagate(iss.epoch + 600.0)                     # State in TEME, metres and m/s
+sat.propagate(iss.epoch + 600.0, Frame.ITRF)         # or any other frame
+
+epochs = Epoch.range(iss.epoch, duration_s=86400.0, step_s=60.0)
+states, errors = propagate_tles([iss] * 1000, epochs, Frame.GCRF)   # (1000, 1441, 6), (1000, 1441)
+```
+
+`parse_tle_file` reads two-line and three-line (named) files. Malformed lines raise `TleError`
+naming the line and column, and checksums are verified. SGP4 failures such as decay raise
+`Sgp4Error` with the SGP4 code; in `propagate_tles` the failed rows are NaN with the code in
+`errors`. Elapsed time since the TLE epoch is the exact SI time difference, so leap seconds are
+counted. The default AFSPC operation mode reproduces Vallado's verification vectors.
+
 ## Data (leap seconds and Earth orientation)
 
 Ratakit bundles IERS `finals2000A` (1973-01-02 to about one year ahead) and
@@ -154,6 +177,7 @@ Validation tests run in CI and compare against independent references:
 | GCRF to ITRF        | ERFA `c2t06a`, same EOP   | about 0.02 mm at LEO        |
 | GCRF to ITRF        | Vallado, Example 3-15       | about 6 mm, 1e-8 km/s       |
 | TOD, MOD, TEME      | ERFA IAU 1976/1980 matrices | machine precision           |
+| SGP4/SDP4           | Vallado SGP4-VER.TLE vectors | under 0.1 mm, 0.5 um/s     |
 | Kepler, elements    | Vallado examples 2-1, 2-5   | within the printed digits   |
 | Element round trips | property tests, e < 0.99    | below 1e-12 relative        |
 | Sun and Moon        | ERFA epv00 and moon98       | about 5 arcmin; Moon 500 km |
