@@ -131,7 +131,7 @@ class EopTable:
             )
             q = np.minimum(q, self.last_mjd)
 
-        ut1_tai = self.ut1_minus_utc_s - _tai_minus_utc(self.mjd, leap)
+        ut1_tai = self.ut1_minus_utc_s - tai_minus_utc(self.mjd, leap)
         channels = np.stack(
             [self.xp_arcsec, self.yp_arcsec, ut1_tai, self.lod_ms, self.dx_mas, self.dy_mas]
         )
@@ -146,13 +146,13 @@ class EopTable:
                 if m != k:
                     weights[:, k] *= (q - nodes[:, m]) / (nodes[:, k] - nodes[:, m])
         out = np.einsum("np,cnp->cn", weights, channels[:, idx])
-        ut1_utc = out[2] + _tai_minus_utc(q, leap)
+        ut1_utc = out[2] + tai_minus_utc(q, leap)
         return EopValues(out[0], out[1], ut1_utc, out[3], out[4], out[5])
 
 
-def _tai_minus_utc(mjd: FloatArray, leap: ts.LeapSecondTable) -> FloatArray:
+def tai_minus_utc(mjd: ArrayLike, leap: ts.LeapSecondTable) -> FloatArray:
     """TAI-UTC [s] for the UTC civil day containing each MJD (last value past the table)."""
-    civil = np.floor(mjd).astype(np.int64) - _MJD_AT_CIVIL_J2000
+    civil = np.floor(np.asarray(mjd, dtype=np.float64)).astype(np.int64) - _MJD_AT_CIVIL_J2000
     idx = np.searchsorted(leap.start_days, civil, side="right") - 1
     if np.any(idx < 0):
         raise DataError("EOP query precedes the leap-second table (1972-01-01)")

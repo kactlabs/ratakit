@@ -19,6 +19,28 @@ Epochs are stored as TAI (days since J2000, seconds of day). UTC needs the leap-
 table, which covers 1972-01-01 up to 2027-06-28. Dates outside it raise `TimeError`
 unless you pass `allow_extrapolation=True` (past the end only).
 
+## Frames and geodesy
+
+```python
+import numpy as np
+from ratakit import Epoch, Frame, Geodetic, LocalFrame, transform_states
+from ratakit.frames import to_local
+
+epoch = Epoch.from_iso("2024-03-01T12:00:00")
+teme = np.array([7.0e6, 0.0, 0.0, 0.0, 7.5e3, 0.0])          # m, m/s (e.g. SGP4 output)
+gcrf = transform_states(teme, epoch, Frame.TEME, Frame.GCRF)
+itrf = transform_states(gcrf, epoch, Frame.GCRF, Frame.ITRF)   # IAU 2006/2000A + EOP
+Geodetic.from_itrf(itrf[:3]).lat_deg                           # WGS84 geodetic latitude
+to_local(LocalFrame.RTN, teme, teme + [10.0, 0, 0, 0, 0, 0])   # state relative to a reference
+```
+
+Frames: `GCRF`, `EME2000`, `ITRF`, `TEME`, `TOD`, `MOD`, plus local `RTN`/`QSW`, `TNW`, `LVLH`.
+States are `(6,)` or `(N, 6)` in metres and m/s, and velocities include the frame-rotation
+terms. `GCRF`/`ITRF` use the CIO-based IAU 2006/2000A model; `TOD`, `MOD` and `TEME` use the
+classical IAU 1976/1980 theory, as SGP4 does. Pass an `EpochArray` to transform many epochs
+in one vectorized call. Local frames use the two-body angular velocity, so velocities relative
+to a perturbed reference are approximate.
+
 ## Data (leap seconds and Earth orientation)
 
 Ratakit bundles IERS `finals2000A` (1973-01-02 to about one year ahead) and
