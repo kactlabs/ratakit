@@ -1,12 +1,27 @@
 # ratakit
 
-Orekit-grade flight dynamics, native to Python. No JVM.
+[![PyPI](https://img.shields.io/pypi/v/ratakit)](https://pypi.org/project/ratakit/)
+[![Python](https://img.shields.io/pypi/pyversions/ratakit)](https://pypi.org/project/ratakit/)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#licence)
+
+**Orekit-grade flight dynamics, native to Python. No JVM.**
 
 *Rata* means "orbit" in Finnish.
 
-Ratakit is an open-source flight-dynamics library written in pure Python. It aims to give
-Python teams the capabilities of [Orekit](https://www.orekit.org/) (Java) without running a
-JVM inside Python through `orekit_jpype`, and with a Python-style API instead of a Java one.
+Ratakit is an open-source, pure-Python flight-dynamics library for satellites. Today it
+provides time scales, Earth orientation data, reference frames and geodesy with NumPy batch
+APIs. Orbit propagation, TLE/SGP4, event detection and CCSDS file I/O are planned for 0.1.
+It aims to give Python teams the capabilities of [Orekit](https://www.orekit.org/) (Java)
+without running a JVM inside Python through `orekit_jpype`, and with a Python-style API
+instead of a Java one.
+
+## Install
+
+```
+pip install ratakit
+```
+
+Requires Python 3.10 or newer. The dependencies are NumPy, SciPy, `sgp4` and `platformdirs`.
 
 ## Why Ratakit
 
@@ -54,12 +69,6 @@ geodesy are in the repository and will ship with the next release.
 - **0.3:** manoeuvres, covariance propagation, CDM parsing, collision probability.
 - **0.4:** optional Rust acceleration of the private kernels, same public API.
 - **1.0:** DSST, attitude, differentiable propagation, stable API guarantee.
-
-## Install
-
-```
-pip install ratakit
-```
 
 ## Time (available now)
 
@@ -115,9 +124,27 @@ ratakit.set_data_context(ratakit.DataContext.from_files(eop_path, leap_path))
 EOP requested after the last tabulated day returns the last row and emits a
 `RatakitWarning`. The bundled snapshot is refreshed with `python scripts/update_bundled_data.py`.
 
+## Accuracy
+
+Validation tests run in CI and compare against independent references:
+
+| Module | Reference | Result |
+|---|---|---|
+| UTC/TAI offsets | IERS Bulletin C | exact at every leap second |
+| TDB-TT | SOFA/ERFA `dtdb` | < 1 microsecond (1972-2050) |
+| GCRF to ITRF | ERFA `c2t06a`, same EOP | about 0.02 mm at LEO |
+| GCRF to ITRF | Vallado, Example 3-15 | about 6 mm, 1e-8 km/s |
+| TOD, MOD, TEME | ERFA IAU 1976/1980 matrices | machine precision |
+| Geodetic round trip | closed-form Vermeille | < 0.1 mm |
+
+The remaining modules will get their own validation entries as they are added.
+
+## Licence
+
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+
 ## Development
 
     pip install -r requirements.txt
     ruff check . && ruff format --check . && mypy && pytest
 
-Licensed under MIT OR Apache-2.0.
