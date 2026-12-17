@@ -180,3 +180,5 @@ pybase/
 
 # vercel
 .vercel
+
+.kiro/
