@@ -12,12 +12,16 @@ from ratakit.errors import (
     TimeError,
     TleError,
 )
+from ratakit.time import Duration, Epoch, EpochArray, TimeScale
 
 __version__ = "0.0.2.dev0"
 
 __all__ = [
     "CcsdsError",
     "DataError",
+    "Duration",
+    "Epoch",
+    "EpochArray",
     "EventError",
     "FrameError",
     "PropagationError",
@@ -25,6 +29,7 @@ __all__ = [
     "RatakitWarning",
     "Sgp4Error",
     "TimeError",
+    "TimeScale",
     "TleError",
     "__version__",
 ]

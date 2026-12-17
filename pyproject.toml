@@ -39,6 +39,7 @@ dev = [
     "ruff",
     "mypy",
     "build",
+    "pyerfa",
 ]
 
 [tool.hatch.version]
@@ -53,7 +54,7 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "N", "D"]
-ignore = ["D203", "D213"]
+ignore = ["D203", "D213", "D413"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D"]
