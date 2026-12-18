@@ -53,11 +53,11 @@ Ratakit is pre-alpha. The public API may still change before 0.1.0.
 | TLE parsing and SGP4/SDP4                                                    | available       |
 | Keplerian (two-body) propagation, all conic sections                         | available       |
 | Numerical propagation (gravity field, drag, SRP, Sun and Moon)               | available       |
-| Event detection (passes, eclipses, nodes, apsides)                           | planned for 0.1 |
+| Event detection (passes, eclipses, nodes, apsides)                           | available       |
 | CCSDS OEM/OPM and CSV I/O                                                    | planned for 0.1 |
 
 The latest PyPI release (0.0.3) contains time scales, the data module, frames and geodesy.
-Orbit representations, the Sun and Moon positions, TLE/SGP4, Keplerian and numerical propagation are in
+Orbit representations, the Sun and Moon positions, TLE/SGP4, Keplerian and numerical propagation, and event detection are in
 the repository and will ship with the next release.
 
 ## Who it is for
@@ -146,6 +146,34 @@ The solver uses universal variables, so elliptic, parabolic and hyperbolic orbit
 radial motion) share one algorithm. Time is reduced modulo the period for ellipses, so a whole
 number of periods returns the initial state and accuracy does not degrade with revolutions.
 
+## Passes and events
+
+```python
+from ratakit import (
+    EclipseDetector, ElevationMask, GroundStation, NodeDetector, Sgp4Propagator, Tle,
+    find_events, find_passes, passes_to_array,
+)
+
+iss = Tle.from_lines(line1, line2)
+sat = Sgp4Propagator(iss)
+toronto = GroundStation("Toronto", lat_deg=43.65, lon_deg=-79.38, alt_m=76.0,
+                        mask=ElevationMask.constant(10.0))      # or ElevationMask.table(az, el)
+passes = find_passes(sat, toronto, iss.epoch, iss.epoch + 7 * 86400.0)
+passes[0].aos, passes[0].tca, passes[0].los, passes[0].max_elevation_deg
+passes_to_array(passes)                                          # structured NumPy array
+
+events = find_events(sat, [EclipseDetector("umbra"), NodeDetector()], iss.epoch, iss.epoch + 86400.0)
+[(e.epoch, e.label) for e in events]                             # "umbra entry", "ascending node", ...
+toronto.look_angles(sat.propagate(iss.epoch + 600.0))            # azimuth, elevation, range, range rate
+```
+
+Detectors: `ElevationDetector` (AOS/LOS), `EclipseDetector` (umbra or penumbra of the WGS84
+ellipsoid), `NodeDetector`, `ApsideDetector` and `FunctionDetector` for your own function of the
+state. The search samples every detector at `max_check_s` (60 s) in one vectorized call and
+refines each crossing with Brent's method to `threshold_s` (1 ms). Short passes that rise and set
+within one sampling step are still found. Any propagator works; a numerical propagator is
+integrated once and evaluated from its dense output.
+
 ## Numerical propagation
 
 ```python
@@ -231,6 +259,8 @@ Validation tests run in CI and compare against independent references:
 | Sun and Moon        | ERFA epv00 and moon98       | Sun 34 arcsec; Moon 4.5 arcmin, 500 km |
 | Numerical, 7-day LEO | Orekit 13, same models and ephemerides | 0.78 m (gravity alone 2 cm) |
 | Numerical, 7-day LEO | Orekit 13 with DE440; Ratakit analytic Sun/Moon | 9.4 m |
+| Passes, 7-day ISS   | Orekit 13 ElevationDetector and extremum | AOS/LOS 0.5 ms, max elevation 6e-5 deg |
+| Eclipses, nodes, apsides | Orekit 13, same TLE         | 27 ms (eclipse, analytic Sun); under 1 ms |
 | Geodetic round trip | closed-form Vermeille       | < 0.1 mm                    |
 
 The remaining modules will get their own validation entries as they are added.

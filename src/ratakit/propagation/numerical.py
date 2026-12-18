@@ -18,7 +18,7 @@ from ratakit.orbits import State, StateArray
 from ratakit.propagation.forces import EnvironmentState, ForceEnvironment, ForceModel
 from ratakit.time import Epoch, EpochArray
 
-__all__ = ["NumericalPropagator", "PropagationResult"]
+__all__ = ["NumericalEphemeris", "NumericalPropagator", "PropagationResult"]
 
 FloatArray = NDArray[np.float64]
 
@@ -34,6 +34,18 @@ def _terminal(
     function.terminal = True  # type: ignore[attr-defined]
     function.direction = direction  # type: ignore[attr-defined]
     return function
+
+
+def _evaluate(
+    segments: list[tuple[float, OdeSolution]], direction: float, times: FloatArray
+) -> FloatArray:
+    """Evaluate dense-output segments (in order of travel) at ``times``."""
+    starts = direction * np.array([s[0] for s in segments])
+    states = np.empty((times.size, 6))
+    for k, t in enumerate(times):
+        idx = max(int(np.searchsorted(starts, direction * t, side="right")) - 1, 0)
+        states[k] = segments[idx][1](t)
+    return states
 
 
 def _rk4_step(
@@ -140,21 +152,20 @@ class NumericalPropagator:
                 functions.extend(declare())
         return functions
 
-    def _integrate(
-        self, env: ForceEnvironment, targets: FloatArray
-    ) -> tuple[FloatArray, FloatArray, str | None, float | None]:
-        """Integrate toward ``targets`` (all on one side of t = 0).
+    def _segments(
+        self, env: ForceEnvironment, t_end: float
+    ) -> tuple[list[tuple[float, OdeSolution]], str | None, float | None]:
+        """Integrate from t = 0 to ``t_end`` and return the dense-output segments.
 
         The integration is split at every discontinuity declared by the forces: it stops at the
         sign change of the event function, then restarts just beyond it so that no integrator
         step straddles a kink in the acceleration.
 
-        Returns ``(times, states, reason, t_stop)`` for the targets reached, as arrays in the
-        order of travel.
+        Returns:
+            ``(segments, reason, t_stop)``: segments as ``(t_start, dense_solution)`` in the order
+            of travel, and the reason and time if the stop altitude ended the integration.
         """
-        direction = 1.0 if targets[0] >= 0 else -1.0
-        order = np.argsort(direction * targets)
-        t_end = float(targets[order[-1]])
+        direction = 1.0 if t_end >= 0 else -1.0
 
         def rhs(t: float, y: FloatArray) -> FloatArray:
             return np.concatenate([y[3:], self._acceleration(env, t, y)])
@@ -240,16 +251,60 @@ class NumericalPropagator:
         else:
             raise PropagationError("too many discontinuity restarts during integration")
 
+        return segments, reason, t_stop
+
+    def _integrate(
+        self, env: ForceEnvironment, targets: FloatArray
+    ) -> tuple[FloatArray, FloatArray, str | None, float | None]:
+        """Integrate toward ``targets`` (all on one side of t = 0).
+
+        Returns ``(times, states, reason, t_stop)`` for the targets reached, as arrays in the
+        order of travel.
+        """
+        direction = 1.0 if targets[0] >= 0 else -1.0
+        order = np.argsort(direction * targets)
+        segments, reason, t_stop = self._segments(env, float(targets[order[-1]]))
         reached = np.ones(order.size, dtype=bool)
         if t_stop is not None:
             reached = direction * targets[order] <= direction * t_stop + 1e-9
         times = targets[order][reached]
-        starts = np.array([s[0] for s in segments])
-        states = np.empty((times.size, 6))
-        for k, t in enumerate(times):
-            idx = max(int(np.searchsorted(direction * starts, direction * t, side="right")) - 1, 0)
-            states[k] = segments[idx][1](t)
-        return times, states, reason, t_stop
+        return times, _evaluate(segments, direction, times), reason, t_stop
+
+    def ephemeris(self, start: Epoch, end: Epoch) -> NumericalEphemeris:
+        """Integrate once over ``[start, end]`` and return an ephemeris backed by dense output.
+
+        Evaluating the ephemeris at an epoch in the span costs a polynomial evaluation instead
+        of a new integration, which suits event searches that query many single epochs.
+
+        Raises:
+            PropagationError: If ``end`` precedes ``start``, or the stop altitude is reached
+                before the span is covered (the message gives the time).
+        """
+        if end < start:
+            raise PropagationError("ephemeris end must not precede its start")
+        origin = self._gcrf.epoch
+        t0 = (start - origin).total_seconds()
+        t1 = (end - origin).total_seconds()
+        env = ForceEnvironment(origin, min(t0, 0.0), max(t1, 0.0), self._ctx, self._allow)
+        branches: list[tuple[float, list[tuple[float, OdeSolution]]]] = []
+        for direction, t_end in ((1.0, t1), (-1.0, t0)):
+            if direction * t_end <= 0.0:
+                continue
+            segments, reason, t_stop = self._segments(env, t_end)
+            if reason is not None and t_stop is not None:
+                stop = (origin + t_stop).to_iso(digits=1)
+                raise PropagationError(f"propagation stopped early: {reason} at {stop}")
+            branches.append((direction, segments))
+        return NumericalEphemeris(
+            origin,
+            self._gcrf.pv,
+            start,
+            end,
+            branches,
+            self._initial.frame,
+            self._gcrf.gm_m3s2,
+            self._ctx,
+        )
 
     def run(
         self,
@@ -342,3 +397,75 @@ class NumericalPropagator:
             assert isinstance(out, State)
             return out
         return result.states
+
+
+class NumericalEphemeris:
+    """States between two epochs from one numerical integration (dense output).
+
+    Created by :meth:`NumericalPropagator.ephemeris`. It satisfies the
+    :class:`~ratakit.propagation.base.Propagator` protocol for epochs inside its span.
+    """
+
+    def __init__(
+        self,
+        origin: Epoch,
+        origin_pv: FloatArray,
+        start: Epoch,
+        end: Epoch,
+        branches: list[tuple[float, list[tuple[float, OdeSolution]]]],
+        frame: Frame,
+        gm_m3s2: float,
+        ctx: DataContext | None,
+    ) -> None:
+        """Store the integration results; use :meth:`NumericalPropagator.ephemeris`."""
+        self._origin = origin
+        self._origin_pv = origin_pv
+        self.start = start
+        self.end = end
+        self._branches = branches
+        self._frame = frame
+        self._gm = gm_m3s2
+        self._ctx = ctx
+
+    @overload
+    def propagate(self, epoch: Epoch, frame: Frame | None = ...) -> State: ...
+    @overload
+    def propagate(self, epoch: EpochArray, frame: Frame | None = ...) -> StateArray: ...
+    @overload
+    def propagate(
+        self, epoch: Epoch | EpochArray, frame: Frame | None = ...
+    ) -> State | StateArray: ...
+    def propagate(
+        self, epoch: Epoch | EpochArray, frame: Frame | None = None
+    ) -> State | StateArray:
+        """Return the state(s) at epochs inside ``[start, end]``.
+
+        Args:
+            epoch: One Epoch or an EpochArray.
+            frame: Output frame (default: the frame of the propagator's initial state).
+
+        Raises:
+            PropagationError: For epochs outside the span.
+        """
+        array = EpochArray.from_epochs([epoch]) if isinstance(epoch, Epoch) else epoch
+        t = array.seconds_since(self._origin)
+        lo = (self.start - self._origin).total_seconds()
+        hi = (self.end - self._origin).total_seconds()
+        if np.any(t < lo - 1e-9) or np.any(t > hi + 1e-9):
+            raise PropagationError(
+                f"epoch outside the ephemeris span {self.start.to_iso(digits=3)} to "
+                f"{self.end.to_iso(digits=3)}"
+            )
+        pv = np.empty((t.size, 6))
+        at_origin = t == 0.0
+        pv[at_origin] = self._origin_pv
+        for direction, segments in self._branches:
+            mask = (direction * t > 0.0) & ~at_origin
+            if mask.any():
+                pv[mask] = _evaluate(segments, direction, t[mask])
+        out_frame = frame if frame is not None else self._frame
+        if out_frame is not Frame.GCRF:
+            pv = transform_states(pv, array, Frame.GCRF, out_frame, self._ctx)
+        if isinstance(epoch, Epoch):
+            return State(epoch, out_frame, pv[0], self._gm)
+        return StateArray(epoch, out_frame, pv, self._gm)
