@@ -84,30 +84,65 @@ def orekit_ephemerides(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(forces_module, "moon_position", patched(moon))
 
 
-def test_gravity_field_alone_matches_orekit_within_5_cm() -> None:
+SCENARIO_7D = "7-day LEO (6900 km, 97.5 deg), 336 positions"
+
+
+def test_gravity_field_alone_matches_orekit_within_5_cm(
+    record_validation: Callable[..., None],
+) -> None:
     # No ephemerides involved: EGM96 20x20 with the IAU 2006/2000A Earth orientation.
-    assert _position_errors("gravity").max() < 0.05
+    error = float(_position_errors("gravity").max())
+    record_validation(
+        "Numerical propagation", "EGM96 20x20 gravity", "Orekit 13 (DormandPrince853, 1e-8 m)",
+        SCENARIO_7D, 0.05, error, "m",
+    )  # fmt: skip
+    assert error < 0.05
 
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("orekit_ephemerides")
-def test_full_force_model_matches_orekit_within_5_m_over_7_days() -> None:
+def test_full_force_model_matches_orekit_within_5_m_over_7_days(
+    record_validation: Callable[..., None],
+) -> None:
     # Requirement 7.4 with identical ephemerides (measured: 0.78 m).
-    assert _position_errors("full").max() < 5.0
+    error = float(_position_errors("full").max())
+    record_validation(
+        "Numerical propagation", "Full model (gravity, drag, SRP, Sun, Moon), same ephemerides",
+        "Orekit 13 with its DE-440 Sun and Moon", SCENARIO_7D, 5.0, error, "m",
+    )  # fmt: skip
+    assert error < 5.0
 
 
 @pytest.mark.slow
-def test_full_force_model_with_analytic_ephemerides_is_within_15_m() -> None:
+def test_full_force_model_with_analytic_ephemerides_is_within_15_m(
+    record_validation: Callable[..., None],
+) -> None:
     # Default configuration. The analytic Sun direction error (about 34 arcseconds) moves the
     # Harris-Priester diurnal bulge, which accounts for nearly all of the difference
     # (measured: 9.4 m after 7 days).
-    assert _position_errors("full").max() < 15.0
+    error = float(_position_errors("full").max())
+    record_validation(
+        "Numerical propagation", "Full model, Ratakit analytic Sun and Moon (default)",
+        "Orekit 13 with DE-440", SCENARIO_7D, 15.0, error, "m",
+    )  # fmt: skip
+    assert error < 15.0
 
 
 @pytest.mark.parametrize(
     ("case", "tolerance_m"), [("gravity_third_body", 0.05), ("gravity_drag", 0.05)]
 )
 @pytest.mark.usefixtures("orekit_ephemerides")
-def test_individual_forces_match_orekit(case: str, tolerance_m: float) -> None:
+def test_individual_forces_match_orekit(
+    case: str, tolerance_m: float, record_validation: Callable[..., None]
+) -> None:
     # Measured: 0.2 mm (third body) and 1.9 mm (drag) beyond the gravity-only difference.
-    assert _position_errors(case).max() < tolerance_m
+    error = float(_position_errors(case).max())
+    label = {
+        "gravity_third_body": "Gravity + Sun and Moon",
+        "gravity_drag": "Gravity + Harris-Priester drag",
+    }
+    record_validation(
+        "Numerical propagation", label[case] + ", same ephemerides", "Orekit 13", SCENARIO_7D,
+        tolerance_m, error, "m",
+    )  # fmt: skip
+    assert error < tolerance_m

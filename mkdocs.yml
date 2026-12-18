@@ -1,0 +1,54 @@
+site_name: Ratakit
+site_description: Orekit-grade flight dynamics, native to Python. No JVM.
+site_url: https://kactlabs.github.io/ratakit/
+repo_url: https://github.com/kactlabs/ratakit
+repo_name: kactlabs/ratakit
+copyright: MIT OR Apache-2.0
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - content.code.copy
+
+nav:
+  - Home: index.md
+  - User guide: guide.md
+  - Notebooks: notebooks.md
+  - Validation: validation.md
+  - Changelog: changelog.md
+  - API reference:
+      - Time: api/time.md
+      - Data: api/data.md
+      - Frames: api/frames.md
+      - Geodesy: api/geodesy.md
+      - Bodies: api/bodies.md
+      - Orbits: api/orbits.md
+      - Propagation: api/propagation.md
+      - Events: api/events.md
+      - File formats: api/io.md
+      - Errors: api/errors.md
+
+markdown_extensions:
+  - admonition
+  - tables
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: google
+            show_source: false
+            show_root_heading: true
+            show_submodules: false
+            members_order: source
+            filters: ["!^_"]
+            merge_init_into_class: true

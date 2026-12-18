@@ -14,6 +14,7 @@ orekit_ccsds_reference.py.
 import importlib.util
 import json
 import math
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
@@ -164,7 +165,7 @@ def test_ratakit_still_writes_the_committed_messages() -> None:
     assert write_opm(messages.build_opm()) == (DATA / "ratakit_written.opm").read_text()
 
 
-def _compare_oem(oem: Oem, reference: dict) -> None:
+def _compare_oem(oem: Oem, reference: dict) -> float:
     for segment, ref in zip(oem.segments, reference["segments"], strict=True):
         lines = np.array(ref["lines"])
         np.testing.assert_array_equal([_seconds(e) for e in segment.epochs], lines[:, 0])
@@ -175,9 +176,13 @@ def _compare_oem(oem: Oem, reference: dict) -> None:
         for cov, ref_cov in zip(segment.covariances, ref["covariances"], strict=True):
             assert _seconds(cov.epoch) == ref_cov["t"]
             np.testing.assert_array_equal(cov.matrix, ref_cov["matrix"])
+    return max(
+        float(np.abs(s.pv - np.array(r["lines"])[:, 1:7]).max())
+        for s, r in zip(oem.segments, reference["segments"], strict=True)
+    )
 
 
-def _compare_opm(opm: Opm, reference: dict, epoch_tolerance_s: float) -> None:
+def _compare_opm(opm: Opm, reference: dict, epoch_tolerance_s: float) -> float:
     assert abs(_seconds(opm.epoch) - reference["epoch"]) <= epoch_tolerance_s
     np.testing.assert_array_equal(opm.pv, reference["pv"])
     k, rk = opm.keplerian, reference["keplerian"]
@@ -198,17 +203,35 @@ def _compare_opm(opm: Opm, reference: dict, epoch_tolerance_s: float) -> None:
         assert (man.duration_s, man.delta_mass_kg) == (ref["duration"], ref["delta_mass"])
         np.testing.assert_array_equal(man.dv_mps, ref["dv"])
     assert opm.user_defined == reference["user_defined"]
+    return abs(_seconds(opm.epoch) - reference["epoch"])
 
 
-def test_orekit_reads_what_ratakit_writes() -> None:
+def test_orekit_reads_what_ratakit_writes(record_validation: Callable[..., None]) -> None:
     reference = json.loads((DATA / "ratakit_written_by_orekit.json").read_text())
-    _compare_oem(read_oem((DATA / "ratakit_written.oem").read_text()), reference["oem"])
+    difference = _compare_oem(
+        read_oem((DATA / "ratakit_written.oem").read_text()), reference["oem"]
+    )
+    record_validation(
+        "CCSDS OEM/OPM", "OEM written by Ratakit, read by Orekit", "Orekit 13 OEM parser",
+        "2 segments, accelerations, covariance", 0.0, difference, "m",
+    )  # fmt: skip
     # The OPM is in TDB: Orekit's TDB scale is a two-term approximation (about 30 us), Ratakit's
     # the Fairhead-Bretagnon series (0.7 us from ERFA), so the epochs differ by 27 us.
-    _compare_opm(read_opm((DATA / "ratakit_written.opm").read_text()), reference["opm"], 5e-5)
+    epoch = _compare_opm(
+        read_opm((DATA / "ratakit_written.opm").read_text()), reference["opm"], 5e-5
+    )
+    record_validation(
+        "CCSDS OPM", "OPM written by Ratakit, read by Orekit: TDB epoch", "Orekit 13 OPM parser",
+        "all values identical except the TDB epoch (Orekit's TDB approximation)", 50.0,
+        epoch * 1e6, "us",
+    )  # fmt: skip
 
 
-def test_ratakit_reads_what_orekit_writes() -> None:
+def test_ratakit_reads_what_orekit_writes(record_validation: Callable[..., None]) -> None:
     reference = json.loads((DATA / "orekit_written.json").read_text())
-    _compare_oem(read_oem((DATA / "orekit_written.oem").read_text()), reference["oem"])
+    difference = _compare_oem(read_oem((DATA / "orekit_written.oem").read_text()), reference["oem"])
+    record_validation(
+        "CCSDS OEM/OPM", "OEM and OPM written by Orekit, read by Ratakit", "Orekit 13 KVN writers",
+        "CCSDS examples re-written by Orekit", 0.0, difference, "m",
+    )  # fmt: skip
     _compare_opm(read_opm((DATA / "orekit_written.opm").read_text()), reference["opm"], 0.0)

@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -6,6 +7,57 @@ import pytest
 
 from ratakit import data
 from ratakit._impl.eop import EopTable
+
+_RECORDS: list[dict[str, object]] = []
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--validation-report",
+        default=None,
+        help="write the measured errors recorded by validation tests to this JSON file",
+    )
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    path = session.config.getoption("--validation-report")
+    if path:
+        Path(path).write_text(
+            json.dumps({"exitstatus": int(exitstatus), "records": _RECORDS}, indent=1)
+        )
+
+
+@pytest.fixture
+def record_validation(request: pytest.FixtureRequest) -> Callable[..., None]:
+    """Record one measured error for VALIDATION.md (scripts/generate_validation.py).
+
+    Arguments: module, check, reference, scenario, tolerance, achieved, unit. ``tolerance`` and
+    ``achieved`` are in ``unit``; repeated records of the same check keep the largest error.
+    """
+
+    def record(
+        module: str,
+        check: str,
+        reference: str,
+        scenario: str,
+        tolerance: float,
+        achieved: float,
+        unit: str,
+    ) -> None:
+        _RECORDS.append(
+            {
+                "module": module,
+                "check": check,
+                "reference": reference,
+                "scenario": scenario,
+                "tolerance": float(tolerance),
+                "achieved": float(achieved),
+                "unit": unit,
+                "test": request.node.nodeid,
+            }
+        )
+
+    return record
 
 
 @pytest.fixture(autouse=True)

@@ -4,6 +4,7 @@ Reference vectors are the Fortran implementation's TEME output (tests/data/sgp4/
 for the 32 element sets in SGP4-VER.TLE, fetched by tests/data/generators/fetch_sgp4_vectors.py.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -63,15 +64,28 @@ VALID = sorted(set(TLES) - set(SGP4_ERROR_OBJECTS))
 
 
 @pytest.mark.parametrize("satnum", VALID)
-def test_sgp4_matches_vallado_vectors_within_1mm_and_1um_per_s(satnum: int) -> None:
+def test_sgp4_matches_vallado_vectors_within_1mm_and_1um_per_s(
+    satnum: int, record_validation: Callable[..., None]
+) -> None:
     tle = TLES[satnum]
     rows = REFERENCE[satnum]
     epochs = EpochArray.from_epochs([tle.epoch + float(t) * 60.0 for t in rows[:, 0]])
     states = Sgp4Propagator(tle).propagate(epochs)
     expected_m = rows[:, 1:4] * 1e3
     expected_mps = rows[:, 4:7] * 1e3
-    assert np.abs(states.pv[:, :3] - expected_m).max() < POSITION_TOL_M
-    assert np.abs(states.pv[:, 3:] - expected_mps).max() < VELOCITY_TOL_MPS
+    position = float(np.abs(states.pv[:, :3] - expected_m).max())
+    velocity = float(np.abs(states.pv[:, 3:] - expected_mps).max())
+    scenario = "31 objects of SGP4-VER.TLE, 640 vectors (TEME)"
+    record_validation(
+        "SGP4/SDP4", "Position", "Vallado et al. 2006 verification vectors", scenario, 1.0,
+        position * 1e3, "mm",
+    )  # fmt: skip
+    record_validation(
+        "SGP4/SDP4", "Velocity", "Vallado et al. 2006 verification vectors", scenario, 1.0,
+        velocity * 1e6, "um/s",
+    )  # fmt: skip
+    assert position < POSITION_TOL_M
+    assert velocity < VELOCITY_TOL_MPS
 
 
 def test_batch_api_matches_vallado_vectors() -> None:

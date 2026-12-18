@@ -1,8 +1,9 @@
 import math
+from collections.abc import Callable
 
 import numpy as np
 import pytest
-from hypothesis import assume, given, settings
+from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 from ratakit import (
@@ -46,16 +47,25 @@ def _kep(**over: float) -> Keplerian:
 
 
 # ---- Kepler solver ---------------------------------------------------------------
-def test_kepler_equation_vallado_example_2_1() -> None:
+def test_kepler_equation_vallado_example_2_1(record_validation: Callable[..., None]) -> None:
     # Vallado 4th ed. Example 2-1: M = 235.4 deg, e = 0.4 -> E = 220.512074767522 deg.
     ea = ks.mean_to_eccentric(math.radians(235.4), 0.4)
-    assert math.degrees(float(ea)) == pytest.approx(220.512074767522, abs=1e-11)
+    error = abs(math.degrees(float(ea)) - 220.512074767522)
+    record_validation(
+        "Orbit elements", "Kepler's equation", "Vallado, Example 2-1", "M = 235.4 deg, e = 0.4",
+        1e-11, error, "deg",
+    )  # fmt: skip
+    assert error < 1e-11
 
 
-def test_cartesian_to_keplerian_vallado_example_2_5() -> None:
+def test_cartesian_to_keplerian_vallado_example_2_5(record_validation: Callable[..., None]) -> None:
     # Vallado 4th ed. Example 2-5 (inputs are rounded to 6 digits in the book).
     pv = np.array([6524.834, 6862.875, 6448.296, 4.901327, 5.533756, -1.976341]) * 1e3
     a, e, i, raan, argp, nu = (float(x) for x in ks.cartesian_to_keplerian(pv, 3.986004418e14))
+    record_validation(
+        "Orbit elements", "State to Keplerian elements (semi-major axis)", "Vallado, Example 2-5",
+        "book inputs rounded to 6 digits", 10.0, abs(a / 1e3 - 36127.343) * 1e3, "m",
+    )  # fmt: skip
     assert a / 1e3 == pytest.approx(36127.343, abs=0.01)
     assert e == pytest.approx(0.832853, abs=1e-6)
     assert math.degrees(i) == pytest.approx(87.870, abs=2e-3)
@@ -70,6 +80,20 @@ def test_kepler_solver_converges_near_parabolic_limit() -> None:
         ea = ks.mean_to_eccentric(m, e)
         resid = np.mod(ea - e * np.sin(ea) - m + np.pi, 2 * np.pi) - np.pi
         assert np.abs(resid).max() < 1e-13
+
+
+def test_kepler_solver_converges_near_periapsis_of_nearly_parabolic_orbits() -> None:
+    # Regression: near E = 0 with e -> 1 the derivative 1 - e cos E is tiny and rounding noise
+    # in the residual used to prevent convergence (found by the round-trip property test).
+    m = np.linspace(-1e-3, 1e-3, 20001)
+    for e in (0.989, 0.9999, 0.999999):
+        ea = ks.mean_to_eccentric(m, e)
+        resid = np.mod(ea - e * np.sin(ea) - m + np.pi, 2 * np.pi) - np.pi
+        assert np.abs(resid).max() < 1e-13
+    k = Keplerian(6.6e6, 0.989, 1.0, 0.0, 0.0, 1.71875, AnomalyType.TRUE, EPOCH, Frame.GCRF)
+    mean = k.with_anomaly_type(AnomalyType.MEAN)
+    back = mean.to_state().to_keplerian(AnomalyType.MEAN)
+    assert _angle_diff(back.anomaly_rad, mean.anomaly_rad) < 1e-11
 
 
 def test_solver_rejects_non_elliptic() -> None:
@@ -97,14 +121,23 @@ elliptic = st.tuples(
 )
 
 
-@given(elliptic)
-@settings(max_examples=300, deadline=None)
-def test_state_round_trip_is_exact_for_any_orbit(el: tuple[float, ...]) -> None:
+@given(el=elliptic)
+@settings(
+    max_examples=300, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+def test_state_round_trip_is_exact_for_any_orbit(
+    el: tuple[float, ...], record_validation: Callable[..., None]
+) -> None:
     """state -> elements -> state reproduces the state (also at singular e and i)."""
     state = State(EPOCH, Frame.GCRF, ks.keplerian_to_cartesian(*el, GM))
     back = state.to_keplerian().to_state()
     scale_r, scale_v = np.linalg.norm(state.position_m), np.linalg.norm(state.velocity_mps)
-    assert np.linalg.norm(back.position_m - state.position_m) / scale_r < 1e-12
+    error = float(np.linalg.norm(back.position_m - state.position_m) / scale_r)
+    record_validation(
+        "Orbit elements", "State to elements to state round trip", "property test",
+        "300 random orbits, e < 0.99, all inclinations", 1e-12, error, "relative position",
+    )  # fmt: skip
+    assert error < 1e-12
     assert np.linalg.norm(back.velocity_mps - state.velocity_mps) / scale_v < 1e-12
 
 

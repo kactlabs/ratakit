@@ -1,5 +1,7 @@
 """Validation of time scales against IERS Bulletin C, SOFA test values and ERFA."""
 
+from collections.abc import Callable
+
 import numpy as np
 import pytest
 
@@ -48,11 +50,18 @@ def _prev_day(date: tuple[int, int, int]) -> str:
 
 
 @pytest.mark.parametrize(("date", "offset"), BULLETIN_C)
-def test_tai_minus_utc_matches_bulletin_c_exactly(date: tuple[int, int, int], offset: int) -> None:
+def test_tai_minus_utc_matches_bulletin_c_exactly(
+    date: tuple[int, int, int], offset: int, record_validation: Callable[..., None]
+) -> None:
     y, m, d = date
     utc = Epoch.from_calendar(y, m, d, scale=UTC)
     same_label_tai = Epoch.from_calendar(y, m, d, scale=TAI)
-    assert (utc - same_label_tai).total_seconds() == offset
+    error = abs((utc - same_label_tai).total_seconds() - offset)
+    record_validation(
+        "Time scales", "TAI-UTC at each leap-second step", "IERS Bulletin C",
+        "28 steps, 1972-2017", 0.0, error, "s",
+    )  # fmt: skip
+    assert error == 0.0
 
 
 @pytest.mark.parametrize(("date", "offset"), BULLETIN_C[1:])
@@ -69,36 +78,59 @@ def test_every_leap_second_is_inserted_at_the_step(date: tuple[int, int, int], o
     assert (leap - tai_midnight).total_seconds() == 86400.0 + prev
 
 
-def test_sofa_utctai_and_taitt() -> None:
+def test_sofa_utctai_and_taitt(record_validation: Callable[..., None]) -> None:
     # SOFA t_sofa_c: iauUtctai(2453750.5, 0.892100694) -> tai2 = 0.892482639 and
     # iauTaitt(2453750.5, 0.892482639) -> tt2 = 0.892855139 (2006-01-15T21:24:37.5 UTC).
     utc = Epoch.from_iso("2006-01-15T21:24:37.5")
     assert utc.jd(UTC) == pytest.approx(2453750.5 + 0.892100694, abs=1e-9)
     assert utc.jd(TAI) == pytest.approx(2453750.5 + 0.892482639, abs=1e-9)
     assert utc.jd(TT) == pytest.approx(2453750.5 + 0.892855139, abs=1e-9)
+    worst = max(
+        abs(utc.jd(UTC) - (2453750.5 + 0.892100694)),
+        abs(utc.jd(TAI) - (2453750.5 + 0.892482639)),
+        abs(utc.jd(TT) - (2453750.5 + 0.892855139)),
+    )
+    record_validation(
+        "Time scales", "UTC to TAI to TT", "SOFA test values (iauUtctai, iauTaitt)",
+        "2006-01-15T21:24:37.5 UTC, values printed to 1e-9 day", 86400e-9, worst * 86400.0, "s",
+    )  # fmt: skip
 
 
-def test_sofa_dtdb_reference_within_10_microseconds() -> None:
+def test_sofa_dtdb_reference_within_10_microseconds(record_validation: Callable[..., None]) -> None:
     # SOFA t_sofa_c iauDtdb(2448939.5, 0.123, 0.76543, 5.0123, 5525.242, 3190.0)
     # = -0.1280368005936998991e-2 s. The reference includes a topocentric term of at most
     # ~2 microseconds that the geocentric series omits.
     d = 2448939.5 + 0.123 - 2451545.0
     days = np.floor(d)
     secs = (d - days) * 86400.0
-    assert float(ts.tdb_minus_tt(days, secs)) == pytest.approx(-0.1280368005936999e-2, abs=10e-6)
+    error = abs(float(ts.tdb_minus_tt(days, secs)) + 0.1280368005936999e-2)
+    record_validation(
+        "Time scales", "TDB-TT", "SOFA test value (iauDtdb, topocentric)",
+        "1992-11-13, geocentric series", 10e-6, error, "s",
+    )  # fmt: skip
+    assert error < 10e-6
 
 
-def test_tdb_agrees_with_erfa_within_10_microseconds_1972_2050() -> None:
+def test_tdb_agrees_with_erfa_within_10_microseconds_1972_2050(
+    record_validation: Callable[..., None],
+) -> None:
     erfa = pytest.importorskip("erfa")
     jd = np.linspace(2441317.5, 2470000.0, 50000)
     ref = erfa.dtdb(jd, 0.0, 0.0, 0.0, 0.0, 0.0)
     d = jd - 2451545.0
     days = np.floor(d)
     mine = ts.tdb_minus_tt(days, (d - days) * 86400.0)
-    assert np.max(np.abs(mine - ref)) < 10e-6
+    error = float(np.max(np.abs(mine - ref)))
+    record_validation(
+        "Time scales", "TDB-TT", "ERFA dtdb (geocentric)", "50,000 epochs, 1972-2050",
+        10e-6, error, "s",
+    )  # fmt: skip
+    assert error < 10e-6
 
 
-def test_utc_to_tai_agrees_with_erfa_across_all_leap_second_eras() -> None:
+def test_utc_to_tai_agrees_with_erfa_across_all_leap_second_eras(
+    record_validation: Callable[..., None],
+) -> None:
     erfa = pytest.importorskip("erfa")
     rng = np.random.default_rng(1)
     for day_offset, frac in zip(
@@ -113,7 +145,12 @@ def test_utc_to_tai_agrees_with_erfa_across_all_leap_second_eras() -> None:
         utc1, utc2 = erfa.dtf2d("UTC", y, m, d, hh, mm, ss)
         tai1, tai2 = erfa.utctai(utc1, utc2)
         # float64 Julian dates resolve only ~4e-5 s, hence the 1e-9 day tolerance.
-        assert abs(e.jd(TAI) - (tai1 + tai2)) < 1e-9
+        error = abs(e.jd(TAI) - (tai1 + tai2))
+        record_validation(
+            "Time scales", "UTC to TAI", "ERFA utctai", "500 random UTC times, 1972-2025",
+            86400e-9, error * 86400.0, "s",
+        )  # fmt: skip
+        assert error < 1e-9
 
 
 def test_leap_second_instants_are_distinct_and_ordered() -> None:

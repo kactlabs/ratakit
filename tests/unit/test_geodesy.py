@@ -1,8 +1,9 @@
 import math
+from collections.abc import Callable
 
 import numpy as np
 import pytest
-from hypothesis import given
+from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from ratakit import FrameError, Geodetic
@@ -35,15 +36,23 @@ def test_toronto_example() -> None:
 
 
 @given(
-    st.floats(-math.pi / 2, math.pi / 2),
-    st.floats(-math.pi, math.pi),
-    st.floats(-5e5, 5e7),
+    lat=st.floats(-math.pi / 2, math.pi / 2),
+    lon=st.floats(-math.pi, math.pi),
+    h=st.floats(-5e5, 5e7),
 )
-def test_round_trip_better_than_0_1_mm(lat: float, lon: float, h: float) -> None:
+@settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
+def test_round_trip_better_than_0_1_mm(
+    lat: float, lon: float, h: float, record_validation: Callable[..., None]
+) -> None:
     xyz = geodetic_to_itrf(lat, lon, h)
     lat2, lon2, h2 = itrf_to_geodetic(xyz)
     back = geodetic_to_itrf(lat2, lon2, h2)
-    assert np.abs(back - xyz).max() < 1e-4
+    error = float(np.abs(back - xyz).max())
+    record_validation(
+        "Geodesy", "WGS84 geodetic round trip (Vermeille 2011)", "property test",
+        "random points, heights -500 km to 50,000 km", 0.1, error * 1e3, "mm",
+    )  # fmt: skip
+    assert error < 1e-4
     assert abs(float(h2) - h) < 1e-4
 
 

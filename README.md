@@ -10,9 +10,9 @@
 
 *Rata* means "orbit" in Finnish.
 
-Ratakit is an open-source, pure-Python flight-dynamics library for satellites. Today it
-provides time scales, Earth orientation data, reference frames and geodesy with NumPy batch
-APIs. Orbit propagation, TLE/SGP4, event detection and CCSDS file I/O are planned for 0.1.
+Ratakit is an open-source, pure-Python flight-dynamics library for satellites: time scales,
+Earth orientation data, reference frames, orbit elements, TLE/SGP4, Keplerian and numerical
+propagation, ground-station passes and eclipses, and CCSDS OEM/OPM files, with NumPy batch APIs.
 It aims to give Python teams the capabilities of [Orekit](https://www.orekit.org/) (Java)
 without running a JVM inside Python through `orekit_jpype`, and with a Python-style API
 instead of a Java one.
@@ -32,15 +32,16 @@ Requires Python 3.10 or newer. The dependencies are NumPy, SciPy, `sgp4` and `pl
 - **Pythonic.** snake_case names, NumPy arrays in and out, units in argument names
   (`altitude_m`, `inc_deg`), full type hints and a `py.typed` marker.
 - **Batch first.** Vectorized calls instead of Python loops: for example 100,000 GCRF to ITRF
-  transforms take about 0.2 s.
-- **Checked against references.** Each physics module is validated against published
-  references (IERS Bulletin C, SOFA/ERFA, Vallado) with stated tolerances.
+  transforms take about 0.1 s, and 1,000 TLEs over a day at one-minute steps take 0.3 s.
+- **Checked against references.** Each physics module is validated against Orekit 13, SOFA/ERFA,
+  IERS data and published examples with stated tolerances; see [VALIDATION.md](https://github.com/kactlabs/ratakit/blob/main/VALIDATION.md).
 - **Replaceable internals.** The public API wraps private NumPy kernels in `ratakit._impl`,
   so a Rust core can replace them later without changing user code.
 
 ## Status
 
-Ratakit is pre-alpha. The public API may still change before 0.1.0.
+Ratakit 0.1 is an alpha release: every area below is implemented and validated, and the
+public API may still change before 1.0.
 
 | Area                                                                         | State           |
 | ---------------------------------------------------------------------------- | --------------- |
@@ -56,9 +57,14 @@ Ratakit is pre-alpha. The public API may still change before 0.1.0.
 | Event detection (passes, eclipses, nodes, apsides)                           | available       |
 | CCSDS OEM/OPM and CSV I/O                                                    | available       |
 
-The latest PyPI release (0.0.3) contains time scales, the data module, frames and geodesy.
-Orbit representations, the Sun and Moon positions, TLE/SGP4, Keplerian and numerical propagation, event detection and CCSDS/CSV I/O are in
-the repository and will ship with the next release.
+## Documentation
+
+- [Notebooks](https://github.com/kactlabs/ratakit/blob/main/notebooks): quickstart, TLE passes, eclipses, numerical propagation, CCSDS
+  export, and migrating from orekit_jpype.
+- [VALIDATION.md](https://github.com/kactlabs/ratakit/blob/main/VALIDATION.md): every comparison with its reference, tolerance and
+  measured error, generated from the test suite.
+- [CHANGELOG.md](https://github.com/kactlabs/ratakit/blob/main/CHANGELOG.md).
+- API reference: the docstrings, also as a site built with `mkdocs serve` from the repository.
 
 ## Who it is for
 
@@ -69,13 +75,13 @@ the repository and will ship with the next release.
 
 ## Roadmap
 
-- **0.1:** the planned items above.
+- **0.1 (this release):** the items above.
 - **0.2:** orbit determination (batch least squares, EKF), measurement models, NRLMSISE-00, JPL DE440.
 - **0.3:** manoeuvres, covariance propagation, CDM parsing, collision probability.
 - **0.4:** optional Rust acceleration of the private kernels, same public API.
 - **1.0:** DSST, attitude, differentiable propagation, stable API guarantee.
 
-## Time (available now)
+## Time
 
 ```python
 from ratakit import Epoch, TimeScale
@@ -282,7 +288,9 @@ CI runs the benchmarks on every push to `main` and fails if a target is missed.
 
 ## Accuracy
 
-Validation tests run in CI and compare against independent references:
+Validation tests run in CI and compare against independent references. The main results are
+below; [VALIDATION.md](https://github.com/kactlabs/ratakit/blob/main/VALIDATION.md) lists all
+of them.
 
 | Module              | Reference                   | Result                      |
 | ------------------- | --------------------------- | --------------------------- |

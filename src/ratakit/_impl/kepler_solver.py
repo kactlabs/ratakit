@@ -29,6 +29,7 @@ ECC_TOL = 1e-13
 #: ``sin(i)`` below this is treated as equatorial.
 INC_TOL = 1e-13
 _KEPLER_TOL = 1e-15
+_EPS = float(np.finfo(np.float64).eps)
 _KEPLER_MAX_ITER = 50
 
 
@@ -63,10 +64,14 @@ def mean_to_eccentric(mean: ArrayLike, e: ArrayLike) -> FloatArray:
     for _ in range(_KEPLER_MAX_ITER):
         sin_e, cos_e = np.sin(ea), np.cos(ea)
         f = ea - ecc * sin_e - mw
+        # Stop once the residual is at the rounding level of its terms: near periapsis of a
+        # nearly parabolic orbit the derivative 1 - e cos E is small, so rounding noise in f
+        # alone would keep the step above any fixed tolerance.
+        at_rounding = np.abs(f) <= 8.0 * _EPS * (np.abs(ea) + np.abs(mw) + 1.0)
         fp = 1.0 - ecc * cos_e
         fpp = ecc * sin_e
         # Halley step (cubic convergence), guarded against tiny derivatives near e -> 1
-        step = f / (fp - 0.5 * f * fpp / fp)
+        step = np.where(at_rounding, 0.0, f / (fp - 0.5 * f * fpp / fp))
         ea = ea - step
         if np.all(np.abs(step) < _KEPLER_TOL * np.maximum(1.0, np.abs(ea))):
             break

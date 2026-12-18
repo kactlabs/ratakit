@@ -60,7 +60,7 @@ from ratakit.propagation import (
 )
 from ratakit.time import Duration, Epoch, EpochArray, TimeScale
 
-__version__ = "0.0.3"
+__version__ = "0.1.0"
 
 __all__ = [
     "EARTH",

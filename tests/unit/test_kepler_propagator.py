@@ -1,9 +1,10 @@
 import math
 import time
+from collections.abc import Callable
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
+from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from ratakit import (
@@ -152,16 +153,23 @@ elliptic_elements = st.tuples(
 )
 
 
-@given(elliptic_elements)
-@settings(max_examples=300, deadline=None)
+@given(el=elliptic_elements)
+@settings(
+    max_examples=300, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
 def test_one_full_period_returns_to_the_initial_state_within_1e_6_m(
-    el: tuple[float, ...],
+    el: tuple[float, ...], record_validation: Callable[..., None]
 ) -> None:
     k = Keplerian(*el, AnomalyType.TRUE, EPOCH, Frame.GCRF)
     prop = KeplerPropagator(k)
     final = prop.propagate(EPOCH + prop.period_s)
     initial = prop.initial_state
-    assert np.linalg.norm(final.position_m - initial.position_m) < 1e-6
+    error = float(np.linalg.norm(final.position_m - initial.position_m))
+    record_validation(
+        "Keplerian propagation", "One full period returns to the start", "property test",
+        "300 random elliptic orbits, e < 0.99", 1e-6, error, "m",
+    )  # fmt: skip
+    assert error < 1e-6
     assert np.linalg.norm(final.velocity_mps - initial.velocity_mps) < 1e-9
 
 
