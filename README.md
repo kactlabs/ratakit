@@ -52,12 +52,12 @@ Ratakit is pre-alpha. The public API may still change before 0.1.0.
 | Central bodies and analytic Sun and Moon positions                           | available       |
 | TLE parsing and SGP4/SDP4                                                    | available       |
 | Keplerian (two-body) propagation, all conic sections                         | available       |
-| Numerical propagation (gravity field, drag, SRP, Sun and Moon)               | planned for 0.1 |
+| Numerical propagation (gravity field, drag, SRP, Sun and Moon)               | available       |
 | Event detection (passes, eclipses, nodes, apsides)                           | planned for 0.1 |
 | CCSDS OEM/OPM and CSV I/O                                                    | planned for 0.1 |
 
 The latest PyPI release (0.0.3) contains time scales, the data module, frames and geodesy.
-Orbit representations, the Sun and Moon positions, TLE/SGP4 and Keplerian propagation are in
+Orbit representations, the Sun and Moon positions, TLE/SGP4, Keplerian and numerical propagation are in
 the repository and will ship with the next release.
 
 ## Who it is for
@@ -146,6 +146,33 @@ The solver uses universal variables, so elliptic, parabolic and hyperbolic orbit
 radial motion) share one algorithm. Time is reduced modulo the period for ellipses, so a whole
 number of periods returns the initial state and accuracy does not degrade with revolutions.
 
+## Numerical propagation
+
+```python
+from ratakit import (
+    Drag, Epoch, HarmonicGravity, Keplerian, NumericalPropagator,
+    SolarRadiationPressure, ThirdBody,
+)
+
+epoch = Epoch.from_iso("2024-03-01T12:00:00")
+state = Keplerian.from_km_deg(6900.0, 0.001, 97.5, 40.0, 90.0, 0.0, epoch=epoch).to_state()
+forces = [
+    HarmonicGravity(20, 20),                              # bundled EGM96 up to 70x70, or a .gfc file
+    Drag(area_m2=2.0, cd=2.2, mass_kg=100.0),             # Harris-Priester or exponential
+    SolarRadiationPressure(area_m2=2.0, cr=1.5, mass_kg=100.0),   # conical Earth shadow
+    ThirdBody("sun"), ThirdBody("moon"),
+]
+prop = NumericalPropagator(state, forces)                 # DOP853 (default) or RK45
+states = prop.propagate(Epoch.range(epoch, duration_s=86400.0, step_s=60.0))
+result = prop.run(Epoch.range(epoch, duration_s=30 * 86400.0, step_s=600.0))
+result.stopped_early, result.stop_reason                  # e.g. altitude below 100 km
+```
+
+Each force can be used on its own. Output epochs come from the integrator's dense output, and
+the integration restarts exactly at shadow entry and exit so that results do not depend on the
+step size. The Sun and Moon come from analytic series: against Orekit with JPL DE440 this adds
+about 10 m over 7 days in LEO, mostly through the position of the drag bulge.
+
 ## TLE and SGP4
 
 ```python
@@ -201,7 +228,9 @@ Validation tests run in CI and compare against independent references:
 | Kepler, elements    | Vallado examples 2-1, 2-5   | within the printed digits   |
 | Universal Kepler    | Kepler, Barker, hyperbolic eq. | 1e-12 relative; period closure < 1e-6 m |
 | Element round trips | property tests, e < 0.99    | below 1e-12 relative        |
-| Sun and Moon        | ERFA epv00 and moon98       | about 5 arcmin; Moon 500 km |
+| Sun and Moon        | ERFA epv00 and moon98       | Sun 34 arcsec; Moon 4.5 arcmin, 500 km |
+| Numerical, 7-day LEO | Orekit 13, same models and ephemerides | 0.78 m (gravity alone 2 cm) |
+| Numerical, 7-day LEO | Orekit 13 with DE440; Ratakit analytic Sun/Moon | 9.4 m |
 | Geodetic round trip | closed-form Vermeille       | < 0.1 mm                    |
 
 The remaining modules will get their own validation entries as they are added.

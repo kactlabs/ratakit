@@ -2,25 +2,50 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, overload
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.integrate import solve_ivp
+from scipy.integrate import OdeSolution, solve_ivp
 
 from ratakit.data import DataContext
 from ratakit.errors import PropagationError
 from ratakit.frames import Frame, transform_states
 from ratakit.geodesy import itrf_to_geodetic
 from ratakit.orbits import State, StateArray
-from ratakit.propagation.forces import ForceEnvironment, ForceModel
+from ratakit.propagation.forces import EnvironmentState, ForceEnvironment, ForceModel
 from ratakit.time import Epoch, EpochArray
 
 __all__ = ["NumericalPropagator", "PropagationResult"]
 
 FloatArray = NDArray[np.float64]
+
+#: Offset past a discontinuity at which integration restarts [s].
+_RESTART_OFFSET_S = 1e-4
+_MAX_RESTARTS = 100000
+
+
+def _terminal(
+    function: Callable[[float, FloatArray], float], direction: float = 0.0
+) -> Callable[[float, FloatArray], float]:
+    """Mark an event function as terminal for :func:`scipy.integrate.solve_ivp`."""
+    function.terminal = True  # type: ignore[attr-defined]
+    function.direction = direction  # type: ignore[attr-defined]
+    return function
+
+
+def _rk4_step(
+    rhs: Callable[[float, FloatArray], FloatArray], t: float, y: FloatArray, h: float
+) -> FloatArray:
+    """Advance ``y`` by one classical Runge-Kutta step of size ``h`` (used for tiny restarts)."""
+    k1 = rhs(t, y)
+    k2 = rhs(t + 0.5 * h, y + 0.5 * h * k1)
+    k3 = rhs(t + 0.5 * h, y + 0.5 * h * k2)
+    k4 = rhs(t + h, y + h * k3)
+    out: FloatArray = y + h / 6.0 * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+    return out
 
 
 @dataclass(frozen=True)
@@ -104,23 +129,48 @@ class NumericalPropagator:
             total += force.acceleration(state, r, v)
         return total
 
+    def _event_functions(
+        self,
+    ) -> list[Callable[[EnvironmentState, FloatArray], float]]:
+        """Collect the discontinuity functions declared by the force models."""
+        functions: list[Callable[[EnvironmentState, FloatArray], float]] = []
+        for force in self._forces:
+            declare = getattr(force, "event_functions", None)
+            if declare is not None:
+                functions.extend(declare())
+        return functions
+
     def _integrate(
         self, env: ForceEnvironment, targets: FloatArray
     ) -> tuple[FloatArray, FloatArray, str | None, float | None]:
         """Integrate toward ``targets`` (all on one side of t = 0).
 
-        Returns ``(times, states, reason, t_stop)`` for the targets reached, as arrays sorted in
-        the order of travel.
+        The integration is split at every discontinuity declared by the forces: it stops at the
+        sign change of the event function, then restarts just beyond it so that no integrator
+        step straddles a kink in the acceleration.
+
+        Returns ``(times, states, reason, t_stop)`` for the targets reached, as arrays in the
+        order of travel.
         """
         direction = 1.0 if targets[0] >= 0 else -1.0
         order = np.argsort(direction * targets)
         t_end = float(targets[order[-1]])
-        y0 = self._gcrf.pv
 
         def rhs(t: float, y: FloatArray) -> FloatArray:
             return np.concatenate([y[3:], self._acceleration(env, t, y)])
 
-        events = None
+        def bind(
+            function: Callable[[EnvironmentState, FloatArray], float],
+        ) -> Callable[[float, FloatArray], float]:
+            def event(t: float, y: FloatArray) -> float:
+                return function(env.at(t), y[:3])
+
+            return _terminal(event)
+
+        events: list[Callable[[float, FloatArray], float]] = [
+            bind(function) for function in self._event_functions()
+        ]
+        altitude_index = -1
         if self._stop_altitude is not None:
             limit = self._stop_altitude
 
@@ -128,37 +178,77 @@ class NumericalPropagator:
                 _, _, h = itrf_to_geodetic(env.at(t).rotation @ y[:3])
                 return float(h) - limit
 
-            altitude_event.terminal = True  # type: ignore[attr-defined]
-            altitude_event.direction = -1.0  # type: ignore[attr-defined]
-            events = altitude_event
-        sol = solve_ivp(
-            rhs,
-            (0.0, t_end),
-            y0,
-            method=self._method,
-            rtol=self._rtol,
-            atol=self._atol,
-            max_step=self._max_step,
-            dense_output=True,
-            events=events,
-        )
-        if sol.status == -1:
-            raise PropagationError(f"integration failed: {sol.message}")
-        t_stop = None
-        reason = None
-        if sol.status == 1 and self._stop_altitude is not None:
-            t_stop = float(sol.t[-1])
-            reason = f"altitude fell below {self._stop_altitude / 1e3:.0f} km"
-        reached = (
-            direction * targets[order] <= direction * t_stop + 1e-9
-            if t_stop is not None
-            else np.ones(order.size, dtype=bool)
-        )
+            altitude_index = len(events)
+            events.append(_terminal(altitude_event, direction=-1.0))
+
+        segments: list[tuple[float, OdeSolution]] = []
+        t_cur, y_cur = 0.0, self._gcrf.pv
+        reason: str | None = None
+        t_stop: float | None = None
+        for _ in range(_MAX_RESTARTS):
+            sol = solve_ivp(
+                rhs,
+                (t_cur, t_end),
+                y_cur,
+                method=self._method,
+                rtol=self._rtol,
+                atol=self._atol,
+                max_step=self._max_step,
+                dense_output=True,
+                events=events or None,
+            )
+            if sol.status == -1:
+                raise PropagationError(f"integration failed: {sol.message}")
+            dense = sol.sol
+            if dense is None:  # pragma: no cover - dense_output=True always provides it
+                raise PropagationError("integrator returned no dense output")
+            if sol.status != 1:
+                segments.append((t_cur, dense))
+                break
+            fired = next(i for i, te in enumerate(sol.t_events) if len(te))
+            t_event = float(sol.t_events[fired][-1])
+            y_event = np.asarray(sol.y_events[fired][-1], dtype=np.float64)
+            if fired != altitude_index and t_event != t_cur:
+                # The step that straddled the discontinuity was accepted with a larger error than
+                # the controller estimated. Integrate the segment again, ending exactly at the
+                # event, so that no step contains the kink.
+                again = solve_ivp(
+                    rhs,
+                    (t_cur, t_event),
+                    y_cur,
+                    method=self._method,
+                    rtol=self._rtol,
+                    atol=self._atol,
+                    max_step=self._max_step,
+                    dense_output=True,
+                )
+                if again.status != 0 or again.sol is None:
+                    raise PropagationError(f"integration failed: {again.message}")
+                dense = again.sol
+                y_event = np.asarray(again.y[:, -1], dtype=np.float64)
+            segments.append((t_cur, dense))
+            if fired == altitude_index and self._stop_altitude is not None:
+                t_stop = t_event
+                reason = f"altitude fell below {self._stop_altitude / 1e3:.0f} km"
+                break
+            # Restart just past the discontinuity with one short RK4 step.
+            nudge = direction * _RESTART_OFFSET_S
+            y_cur = _rk4_step(rhs, t_event, y_event, nudge)
+            t_cur = t_event + nudge
+            if direction * (t_cur - t_end) >= 0.0:
+                break
+        else:
+            raise PropagationError("too many discontinuity restarts during integration")
+
+        reached = np.ones(order.size, dtype=bool)
+        if t_stop is not None:
+            reached = direction * targets[order] <= direction * t_stop + 1e-9
         times = targets[order][reached]
-        dense = sol.sol
-        if dense is None:  # pragma: no cover - dense_output=True always provides it
-            raise PropagationError("integrator returned no dense output")
-        states = dense(times).T if times.size else np.empty((0, 6))
+        starts = np.array([s[0] for s in segments])
+        states = np.empty((times.size, 6))
+        for k, t in enumerate(times):
+            idx = max(int(np.searchsorted(direction * starts, direction * t, side="right")) - 1, 0)
+            states[k] = segments[idx][1](t)
         return times, states, reason, t_stop
 
     def run(

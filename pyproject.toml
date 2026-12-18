@@ -82,6 +82,7 @@ files = ["src/ratakit"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: long-running validation tests (about 30 s each); deselect with -m 'not slow'"]
 
 [tool.coverage.report]
 fail_under = 90

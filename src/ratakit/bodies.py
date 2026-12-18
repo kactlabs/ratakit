@@ -80,10 +80,10 @@ def _centuries(epochs: Epoch | EpochArray) -> NDArray[np.float64]:
 
 
 def sun_position(epochs: Epoch | EpochArray, frame: Frame = Frame.GCRF) -> NDArray[np.float64]:
-    """Geocentric position of the Sun [m] from a low-precision analytic series.
+    """Geocentric position of the Sun [m] from an analytic series (Meeus, chapter 25).
 
-    Accuracy is about 0.1% of the distance (up to roughly 5 arcminutes), which suits third-body
-    and radiation-pressure models but not precise pointing.
+    Accuracy is about 34 arcseconds in direction and 7e-5 of the distance over 1975-2025. That
+    suits third-body and radiation-pressure models; JPL ephemerides are planned for v0.2.
 
     Args:
         epochs: One Epoch (returns ``(3,)``) or an EpochArray (returns ``(N, 3)``).

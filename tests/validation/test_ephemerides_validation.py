@@ -29,9 +29,9 @@ def test_sun_matches_erfa_earth_ephemeris() -> None:
     pvh, _ = erfa.epv00(JD, 0.0)
     ref = -pvh["p"].reshape(-1, 3) * AU  # geocentric Sun = - heliocentric Earth
     ours = sun_position(_epochs(), Frame.GCRF)
-    assert np.degrees(_angle(ours, ref)).max() * 3600 < 330.0  # 5.5 arcmin
-    assert np.abs(np.linalg.norm(ours, axis=1) / np.linalg.norm(ref, axis=1) - 1).max() < 2e-4
-    assert np.linalg.norm(ours - ref, axis=1).max() / AU < 2.2e-3  # about 0.1 percent of 1 AU
+    assert np.degrees(_angle(ours, ref)).max() * 3600 < 40.0  # Meeus chapter 25: 34 arcsec max
+    assert np.abs(np.linalg.norm(ours, axis=1) / np.linalg.norm(ref, axis=1) - 1).max() < 1e-4
+    assert np.linalg.norm(ours - ref, axis=1).max() / AU < 3e-4
 
 
 def test_moon_matches_erfa_moon98() -> None:

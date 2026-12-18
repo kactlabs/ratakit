@@ -10,6 +10,7 @@ evaluation is cheap.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
@@ -21,12 +22,11 @@ from scipy.interpolate import CubicSpline
 from ratakit._impl import atmosphere
 from ratakit._impl.gravity import GravityField, HarmonicEvaluator, load_egm96, parse_gfc
 from ratakit._impl.iau2006 import ERA_RATE_RAD_PER_UT1_S
-from ratakit._impl.shadow import sunlight_fraction
+from ratakit._impl.shadow import shadow_angles, sunlight_fraction
 from ratakit.bodies import ASTRONOMICAL_UNIT_M, EARTH, MOON, SUN, moon_position, sun_position
 from ratakit.data import DataContext, get_data_context
 from ratakit.errors import DataError, PropagationError
 from ratakit.frames import Frame, earth_orientation
-from ratakit.geodesy import itrf_to_geodetic
 from ratakit.time import Epoch, EpochArray
 
 __all__ = [
@@ -43,8 +43,9 @@ FloatArray = NDArray[np.float64]
 
 _NODE_STEP_S = 900.0
 _PAD_NODES = 3
-#: Solar radiation pressure at 1 AU [N/m^2] (solar constant 1367 W/m^2 divided by c).
-SOLAR_PRESSURE_1AU = 4.56316e-6
+#: Solar radiation pressure at 1 AU [N/m^2]: a solar flux of 1367 W/m^2 divided by the speed of
+#: light, rounded as in Montenbruck and Gill and as the default of Orekit's SolarRadiationPressure.
+SOLAR_PRESSURE_1AU = 4.56e-6
 _TWO_PI = 2.0 * math.pi
 _ERA_OFFSET_TURNS = 0.7790572732640
 _ERA_RATE_TURNS_PER_DAY = 0.00273781191135448
@@ -159,7 +160,13 @@ class ForceEnvironment:
 
 
 class ForceModel(Protocol):
-    """A contribution to the spacecraft acceleration."""
+    """A contribution to the spacecraft acceleration.
+
+    A force whose acceleration has a kink or jump at certain states (for example the shadow
+    boundaries of solar radiation pressure) may also define ``event_functions()``, returning
+    functions ``g(env, r_gcrf)`` that change sign at those states. The numerical propagator then
+    restarts the integration at each sign change, so that no step straddles the discontinuity.
+    """
 
     def acceleration(
         self, env: EnvironmentState, r_gcrf: FloatArray, v_gcrf: FloatArray
@@ -271,11 +278,22 @@ class Drag:
         self.n = n
 
     def density(self, env: EnvironmentState, r_gcrf: FloatArray) -> float:
-        """Return the atmospheric density [kg/m^3] at the position."""
+        """Return the atmospheric density [kg/m^3] at the position.
+
+        The altitude is the distance above the WGS84 ellipsoid measured along the geocentric
+        direction, ``r - a sqrt((1 - e^2) / (1 - e^2 cos^2 phi))``.
+        """
         r_fixed = env.rotation @ r_gcrf
-        _, _, altitude = itrf_to_geodetic(r_fixed)
+        radius = float(np.linalg.norm(r_fixed))
+        # Height above the ellipsoid along the geocentric direction (the approximation used by
+        # Orekit's HarrisPriester; it differs from the geodetic altitude by about a metre).
+        sin_lat = float(r_fixed[2]) / radius
+        e2 = EARTH.flattening * (2.0 - EARTH.flattening)
+        altitude = radius - EARTH.eq_radius_m * math.sqrt(
+            (1.0 - e2) / (1.0 - e2 * (1.0 - sin_lat**2))
+        )
         if self.model == "exponential":
-            return atmosphere.exponential_density(float(altitude))
+            return atmosphere.exponential_density(altitude)
         sun_fixed = env.rotation @ env.sun
         lag_c, lag_s = math.cos(atmosphere.HP_LAG_RAD), math.sin(atmosphere.HP_LAG_RAD)
         bulge = np.array(
@@ -305,7 +323,8 @@ class SolarRadiationPressure:
     """Solar radiation pressure on a cannonball spacecraft, with Earth shadow.
 
     ``a = nu * P0 * Cr * (A / m) * (AU / d)^2 * (r - r_sun) / d`` where ``nu`` is the fraction of
-    the solar disc seen by the spacecraft (conical umbra and penumbra from the Earth).
+    the solar disc seen by the spacecraft (conical umbra and penumbra, with the Earth's limb taken
+    on the WGS84 ellipsoid). ``P0`` is 4.56e-6 N/m^2 (1367 W/m^2 divided by c).
 
     Args:
         area_m2: Cross-section [m^2].
@@ -329,6 +348,31 @@ class SolarRadiationPressure:
         self.area_m2, self.cr, self.mass_kg = area_m2, cr, mass_kg
         self.shadow = shadow
 
+    def event_functions(self) -> list[Callable[[EnvironmentState, FloatArray], float]]:
+        """Return functions that vanish at the umbra and penumbra boundaries.
+
+        The acceleration is continuous there but its derivative is not, which would otherwise
+        degrade the accuracy of any step that crosses a boundary.
+        """
+        if self.shadow != "conical":
+            return []
+
+        def angles(env: EnvironmentState, r_gcrf: FloatArray) -> tuple[float, float, float]:
+            rot = env.rotation
+            return shadow_angles(
+                rot @ r_gcrf, rot @ env.sun, EARTH.eq_radius_m, SUN.eq_radius_m, EARTH.flattening
+            )
+
+        def umbra_boundary(env: EnvironmentState, r_gcrf: FloatArray) -> float:
+            a, b, c = angles(env, r_gcrf)
+            return c - (b - a)
+
+        def penumbra_boundary(env: EnvironmentState, r_gcrf: FloatArray) -> float:
+            a, b, c = angles(env, r_gcrf)
+            return c - (a + b)
+
+        return [umbra_boundary, penumbra_boundary]
+
     def acceleration(
         self, env: EnvironmentState, r_gcrf: FloatArray, v_gcrf: FloatArray
     ) -> FloatArray:
@@ -336,11 +380,12 @@ class SolarRadiationPressure:
         sun = env.sun
         to_sat = r_gcrf - sun
         dist = float(np.linalg.norm(to_sat))
-        fraction = (
-            sunlight_fraction(r_gcrf, sun, EARTH.eq_radius_m, SUN.eq_radius_m)
-            if self.shadow == "conical"
-            else 1.0
-        )
+        fraction = 1.0
+        if self.shadow == "conical":
+            rot = env.rotation  # the Earth's limb is an ellipsoid with its axis along ITRF z
+            fraction = sunlight_fraction(
+                rot @ r_gcrf, rot @ sun, EARTH.eq_radius_m, SUN.eq_radius_m, EARTH.flattening
+            )
         if fraction == 0.0:
             return np.zeros(3)
         pressure = SOLAR_PRESSURE_1AU * (ASTRONOMICAL_UNIT_M / dist) ** 2
