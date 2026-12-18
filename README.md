@@ -262,6 +262,24 @@ ratakit.set_data_context(ratakit.DataContext.from_files(eop_path, leap_path))
 EOP requested after the last tabulated day returns the last row and emits a
 `RatakitWarning`. The bundled snapshot is refreshed with `python scripts/update_bundled_data.py`.
 
+## Performance
+
+Mean of 3 runs on an Apple M4 Max, Python 3.12, single process (`pytest benchmarks`):
+
+| Benchmark | Target | Time |
+|---|---|---|
+| SGP4, 1,000 TLEs × 1,440 epochs | 3 s | 0.30 s |
+| GCRF to ITRF (IAU 2006/2000A), 100,000 states | 1 s | 0.11 s |
+| Numerical, 1-day LEO, EGM96 20×20, 60 s output | 5 s | 0.97 s |
+| Numerical, 1-day LEO, full force model (20×20, drag, SRP, Sun, Moon) | | 4.2 s |
+| Keplerian, 100,000 epochs | | 0.04 s |
+| GCRF to TEME, 100,000 states | | 0.88 s |
+| Passes over a station, 7 days (ISS) | | 1.4 s |
+| Umbra entries and exits, 7 days (ISS) | | 2.0 s |
+| OEM write and read, 10,000 lines | | 0.61 s |
+
+CI runs the benchmarks on every push to `main` and fails if a target is missed.
+
 ## Accuracy
 
 Validation tests run in CI and compare against independent references:
@@ -295,3 +313,5 @@ Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your 
 
     pip install -r requirements.txt
     ruff check . && ruff format --check . && mypy && pytest
+    pytest -m "not slow"        # skip the 7-day numerical validation runs (about 30 s each)
+    pytest benchmarks           # performance benchmarks with the design targets
