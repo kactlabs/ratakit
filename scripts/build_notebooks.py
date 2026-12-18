@@ -6,6 +6,8 @@ Each notebook is defined below as a list of Markdown and code cells, written wit
 executed with nbclient so that the committed notebooks contain their outputs and figures.
 """
 
+import subprocess
+import sys
 from pathlib import Path
 
 import nbformat
@@ -91,7 +93,7 @@ NOTEBOOKS["02_tle_passes"] = [
         "Propagate a TLE with SGP4 and predict the passes over a station with an elevation mask."
     ),
     C(
-        "import numpy as np\n\nfrom ratakit import (\n    ElevationMask, Frame, GroundStation, Sgp4Propagator, Tle, find_passes, passes_to_array,\n)\n\n"
+        "import numpy as np\n\nfrom ratakit import (\n    ElevationMask, GroundStation, Sgp4Propagator, Tle, find_passes, passes_to_array,\n)\n\n"
         + ISS_TLE
         + "\nprint(ISS.name, ISS.epoch.to_iso(digits=3))"
     ),
@@ -422,6 +424,9 @@ def main() -> None:
         ).execute()
         nbformat.write(nb, OUT / f"{name}.ipynb")
         print(f"wrote {OUT / name}.ipynb")
+    # Keep the committed notebooks lint-clean and formatted like the rest of the code.
+    subprocess.run([sys.executable, "-m", "ruff", "check", "--fix", "-q", str(OUT)], check=True)
+    subprocess.run([sys.executable, "-m", "ruff", "format", "-q", str(OUT)], check=True)
 
 
 if __name__ == "__main__":

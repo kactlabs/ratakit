@@ -78,6 +78,10 @@ path = "src/ratakit/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/ratakit"]
 
+[tool.hatch.build.targets.sdist]
+# Personal and tool files must never be published.
+exclude = [".ant", ".kiro", "/site", "/dist"]
+
 [tool.ruff]
 line-length = 100
 src = ["src", "tests", "benchmarks"]
