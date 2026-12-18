@@ -54,10 +54,10 @@ Ratakit is pre-alpha. The public API may still change before 0.1.0.
 | Keplerian (two-body) propagation, all conic sections                         | available       |
 | Numerical propagation (gravity field, drag, SRP, Sun and Moon)               | available       |
 | Event detection (passes, eclipses, nodes, apsides)                           | available       |
-| CCSDS OEM/OPM and CSV I/O                                                    | planned for 0.1 |
+| CCSDS OEM/OPM and CSV I/O                                                    | available       |
 
 The latest PyPI release (0.0.3) contains time scales, the data module, frames and geodesy.
-Orbit representations, the Sun and Moon positions, TLE/SGP4, Keplerian and numerical propagation, and event detection are in
+Orbit representations, the Sun and Moon positions, TLE/SGP4, Keplerian and numerical propagation, event detection and CCSDS/CSV I/O are in
 the repository and will ship with the next release.
 
 ## Who it is for
@@ -224,6 +224,27 @@ naming the line and column, and checksums are verified. SGP4 failures such as de
 `errors`. Elapsed time since the TLE epoch is the exact SI time difference, so leap seconds are
 counted. The default AFSPC operation mode reproduces Vallado's verification vectors.
 
+## CCSDS and CSV files
+
+```python
+from ratakit import Oem, Opm, read_oem, read_opm, write_csv, write_oem, write_opm
+
+oem = Oem.from_states(states, "MYSAT", "2024-001A", originator="KACT")   # one Earth-centred segment
+text = write_oem(oem)                                  # KVN, CCSDS 502.0-B-3
+segment = read_oem(text).segments[0]
+segment.metadata.ref_frame, segment.to_states()        # StateArray in a Ratakit frame
+
+opm = read_opm(open("orbit.opm").read())               # state, Keplerian, spacecraft, covariance,
+opm.to_state(), opm.maneuvers, opm.covariance          # maneuvers, user-defined parameters
+write_csv(states, "states.csv")                        # header with frame, time scale and units
+```
+
+OEM and OPM versions 2.0 and 3.0 are read and written in KVN, including covariance blocks,
+accelerations and day-of-year epochs. Values are stored in SI units. Messages for other centres or
+frames (for example Mars) are read as they are, and only `to_states()` needs an Earth-centred frame
+Ratakit models. Errors give the line number and the missing or invalid keyword. All segments of an
+OEM must share one `TIME_SYSTEM`, as Orekit requires.
+
 ## Data (leap seconds and Earth orientation)
 
 Ratakit bundles IERS `finals2000A` (1973-01-02 to about one year ahead) and
@@ -261,6 +282,7 @@ Validation tests run in CI and compare against independent references:
 | Numerical, 7-day LEO | Orekit 13 with DE440; Ratakit analytic Sun/Moon | 9.4 m |
 | Passes, 7-day ISS   | Orekit 13 ElevationDetector and extremum | AOS/LOS 0.5 ms, max elevation 6e-5 deg |
 | Eclipses, nodes, apsides | Orekit 13, same TLE         | 27 ms (eclipse, analytic Sun); under 1 ms |
+| CCSDS OEM/OPM       | CCSDS 502.0-B-3 examples; Orekit 13 parsers and writers | identical values both ways |
 | Geodetic round trip | closed-form Vermeille       | < 0.1 mm                    |
 
 The remaining modules will get their own validation entries as they are added.
